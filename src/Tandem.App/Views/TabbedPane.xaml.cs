@@ -42,6 +42,9 @@ public sealed partial class TabbedPane : UserControl
 
     public int TabCount => _tabs.Count;
 
+    /// <summary>Views of tabs that have been opened (tabs never shown have no view yet).</summary>
+    public IEnumerable<PaneView> LoadedViews => _entries.Values.Select(e => e.View).OfType<PaneView>();
+
     /// <summary>The pane was clicked or received focus.</summary>
     public event Action<TabbedPane>? Activated;
 
@@ -248,6 +251,7 @@ public sealed partial class TabbedPane : UserControl
         finally { _syncing = false; }
 
         if (focus) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, view.FocusContent);
+        _ = view.CheckLocationAsync(); // a background tab's folder may have gone meanwhile
         ActiveLocationChanged?.Invoke();
         ActiveStatusChanged?.Invoke();
     }

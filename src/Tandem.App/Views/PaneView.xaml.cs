@@ -126,16 +126,45 @@ public sealed partial class PaneView : UserControl
         var selected = Files.SelectedItems.Select(i => i.Name).ToList();
         var result = await LoadAsync(Location, selected, focusList: false);
         if (result is FolderError.NotFound or FolderError.DriveNotReady && !IsHome)
+            await MoveToExistingParentAsync(Location);
+    }
+
+    private Task<bool>? _existsCheck;
+
+    /// <summary>
+    /// Checks that the folder shown still exists, and if it is gone (deleted, moved, renamed,
+    /// its drive removed), moves to the nearest parent that exists. Called after Tandem's own
+    /// operations, every couple of seconds for visible tabs, and when a tab is shown. The folder
+    /// watcher can't catch this: it watches the folder's contents, and when a folder goes to the
+    /// Recycle Bin the watcher silently follows it there.
+    /// </summary>
+    public async Task CheckLocationAsync()
+    {
+        if (IsHome || _contents is null) return;
+        if (_existsCheck is { IsCompleted: false }) return; // a slow (network) check is still running
+
+        var location = Location;
+        var check = Task.Run(() => Directory.Exists(location));
+        _existsCheck = check;
+
+        // Don't wait on a drive that isn't answering; the next check will see the result.
+        if (await Task.WhenAny(check, Task.Delay(3000)) != check) return;
+        if (check.Result || !Locations.AreSame(location, Location) || IsHome) return;
+
+        Log.Info($"Folder disappeared: {location}");
+        await MoveToExistingParentAsync(location);
+    }
+
+    private async Task MoveToExistingParentAsync(string missing)
+    {
+        var fallback = await Task.Run(() => NearestExistingParent(missing));
+        // Only take keyboard focus if it was already here: another pane may be the one in use.
+        if (await LoadAsync(fallback, null, focusList: HasFocusWithin()) is null)
         {
-            var missing = Location;
-            var fallback = await Task.Run(() => NearestExistingParent(missing));
-            if (await LoadAsync(fallback, null, focusList: true) is null)
-            {
-                _history.ReplaceCurrent(fallback);
-                UpdateChrome();
-                LocationChanged?.Invoke();
-                ShowMessage(InfoBarSeverity.Warning, "Folder no longer available", $"\"{missing}\" was moved, deleted or disconnected.");
-            }
+            _history.ReplaceCurrent(fallback);
+            UpdateChrome();
+            LocationChanged?.Invoke();
+            ShowMessage(InfoBarSeverity.Warning, "Folder no longer available", $"\"{missing}\" was moved, deleted or disconnected.");
         }
     }
 

@@ -41,6 +41,7 @@ public sealed partial class MainWindow : Window
         RegisterShortcuts();
         PaneDivider.Dragged += OnPaneDividerDragged;
         RestoreSession();
+        StartLocationChecks();
 
         Root.Loaded += (_, _) =>
         {

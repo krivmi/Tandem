@@ -43,6 +43,12 @@ public static class FileOperations
     public static event Action? RunningChanged;
 
     /// <summary>
+    /// Raised (on a background thread) after any operation finishes, successful or not, so open
+    /// views can check that the folders they show still exist.
+    /// </summary>
+    public static event Action? Completed;
+
+    /// <summary>
     /// Copies into a folder. Copying into the folder the items are already in makes "name - Copy"
     /// duplicates, like Ctrl+C/Ctrl+V in Explorer.
     /// </summary>
@@ -119,6 +125,7 @@ public static class FileOperations
             {
                 Interlocked.Decrement(ref _running);
                 RunningChanged?.Invoke();
+                Completed?.Invoke();
             }
         })
         {

@@ -477,6 +477,33 @@ try {
     Check 'Shift+Delete deletes permanently after Windows asks' $ok
     Check 'the deleted folder is really gone from disk' (-not (Test-Path "$fixture\made-by-test"))
 
+    Write-Host "`nA pane's folder disappears"
+    New-Item -ItemType Directory "$fixture\victim\inner" | Out-Null
+    EnsureForeground (RowsOf (ListOf 1))[0]          # work in the right pane
+    PressCtrl 'L'
+    Start-Sleep -Milliseconds 300
+    TypeAndEnter "$fixture\victim\inner"
+    WaitFor { (LastCrumbOf (BreadcrumbBars)[1]) -eq 'inner' } | Out-Null
+    WaitFor { (NamesOf (ListOf 0)) -contains 'victim' } | Out-Null
+    $row = SelectRow (ListOf 0) 'victim'              # delete its parent in the left pane
+    EnsureForeground $row
+    [Fg]::ShiftKey(0x2E)
+    $asked = WaitFor { [Fg]::ForegroundProcessId() -eq $proc.Id -and [Fg]::GetForegroundWindow() -ne $proc.MainWindowHandle } 5000
+    if ($asked) { [Fg]::Key(0x0D, $false) }
+    $ok = WaitFor { (LastCrumbOf (BreadcrumbBars)[1]) -eq $fixtureName } 5000
+    Check "deleting a folder's parent in one pane moves the other pane up to a folder that exists" $ok "right pane at: $(LastCrumbOf (BreadcrumbBars)[1])"
+    Check 'and says why' ($null -ne (FindByName 'Folder no longer available' $CT::Text))
+
+    New-Item -ItemType Directory "$fixture\gone-outside" | Out-Null
+    EnsureForeground (RowsOf (ListOf 1))[0]
+    PressCtrl 'L'
+    Start-Sleep -Milliseconds 300
+    TypeAndEnter "$fixture\gone-outside"
+    WaitFor { (LastCrumbOf (BreadcrumbBars)[1]) -eq 'gone-outside' } | Out-Null
+    Remove-Item "$fixture\gone-outside"                # deleted by another program
+    $ok = WaitFor { (LastCrumbOf (BreadcrumbBars)[1]) -eq $fixtureName } 6000
+    Check 'a folder deleted outside Tandem is noticed within seconds' $ok
+
     $toggle = FindByName 'Dual pane' $CT::Button
     $toggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     WaitFor { (BreadcrumbBars).Count -eq 1 } | Out-Null

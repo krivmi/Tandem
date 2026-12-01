@@ -17,6 +17,29 @@ public sealed partial class MainWindow
 
     private TabbedPane ActivePane => _activePane ?? _panes[0];
 
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _locationCheckTimer;
+
+    /// <summary>
+    /// Keeps panes from showing folders that no longer exist: all opened tabs are checked right
+    /// after any Tandem operation (e.g. deleting a parent folder in the other pane), and the
+    /// visible tabs every two seconds (changes made in Explorer, a removed USB drive).
+    /// </summary>
+    private void StartLocationChecks()
+    {
+        Shell.Operations.FileOperations.Completed += () => DispatcherQueue.TryEnqueue(() =>
+        {
+            foreach (var view in _panes.SelectMany(p => p.LoadedViews).ToList()) _ = view.CheckLocationAsync();
+        });
+
+        _locationCheckTimer = DispatcherQueue.CreateTimer();
+        _locationCheckTimer.Interval = TimeSpan.FromSeconds(2);
+        _locationCheckTimer.Tick += (_, _) =>
+        {
+            foreach (var pane in _panes.ToList()) _ = pane.ActiveView.CheckLocationAsync();
+        };
+        _locationCheckTimer.Start();
+    }
+
     private PaneView ActiveView => ActivePane.ActiveView;
 
     private bool IsDualPane => _panes.Count == 2;
