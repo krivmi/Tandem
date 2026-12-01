@@ -1,0 +1,173 @@
+﻿# Tandem — a fast, dual-pane file manager for Windows
+
+> Status: **approved, in development**.
+> Name: **Tandem** · Stack: C# / .NET 10 + WinUI 3 + NativeAOT · Starts in single-pane mode.
+
+---
+
+## 1. Goals
+
+| Must have | Means |
+|---|---|
+| **Fast** | Window visible in < 0.5 s; a folder with 10,000 items shows in < 100 ms; 100,000 items scroll smoothly; the UI never freezes on slow or network drives. |
+| **Dual pane + tabs** | Two panes side by side in one window, each with its own tabs. Drag files from one side to the other. The app starts in single-pane mode; `Ctrl+\` opens the second pane. |
+| **Drives** | Local, USB, network and mapped drives, with free-space bars. Updates live when a USB stick is plugged in or removed. Connect or disconnect network drives. |
+| **Quick Access** | Home page with pinned folders, frequently used folders and recently used files. |
+| **Fresh look** | Windows 11 style (Fluent): Mica background, rounded corners, light and dark themes, follows your accent color. |
+| **Robust** | Uses the same Windows APIs as Explorer for copy, move, delete, Recycle Bin and elevation, so nothing behaves in a strange way. Restores your tabs after a crash. Handles long paths, access-denied folders and disconnected drives without errors. |
+
+Not in version 1: FTP/SFTP/cloud connectors, built-in archive browsing, or replacing Explorer as the system default. Each of these is an optional later phase.
+
+---
+
+## 2. Name
+
+**Tandem**: two panes that work together. Executable `Tandem.exe`, namespace `Tandem.*`.
+Before any public release, check trademark and Microsoft Store name availability.
+
+---
+
+## 3. Technology choice
+
+### Comparison
+
+| | **C# / .NET 10 + WinUI 3** | **Rust** | **C++ (WinUI 3 / Win32)** |
+|---|---|---|---|
+| Native Windows 11 look | ✅ Built in (Mica, Fluent controls) | ❌ No mature native Fluent UI toolkit | ✅ Same as C#, but C++/WinRT is verbose and in maintenance mode |
+| Shell integration (context menus, drag-and-drop, thumbnails, IFileOperation) | ✅ Generated P/Invoke via **CsWin32** | ⚠️ Possible through `windows-rs`, but every COM interface is manual work | ✅ Most direct |
+| Raw speed | Very good. **NativeAOT** gives native startup and no JIT. | Excellent | Excellent |
+| Development speed and maintainability | ✅ Fastest | Slow for UI-heavy apps | Slowest |
+| Crash safety | Managed memory | Memory safe | Manual memory |
+
+### Chosen: **C# on .NET 10 (LTS) + WinUI 3 (Windows App SDK), compiled with NativeAOT**
+
+- A file manager spends its time waiting on the disk and drawing the UI, not doing heavy computation. Rust or C++ would barely help with speed, but they would make the UI and shell work several times harder.
+- The parts where speed matters are written close to the metal: directory listing calls `FindFirstFileExW` directly (large-fetch mode), loads results in batches, and fetches icons lazily in the background.
+- **Dependencies are Microsoft-only and MIT-licensed:** Windows App SDK, CommunityToolkit.Mvvm, Microsoft.Windows.CsWin32 and Microsoft.Data.Sqlite.
+
+**Escape hatch:** if one hot path is ever too slow (for example, indexing for search), we can move that piece into a small Rust or C++ DLL without rewriting the app.
+
+---
+
+## 4. UI concept
+
+```
+┌───────────────────────────────────────────────────────────────────────────┐
+│  ◧ Tandem                                                 ─   ☐   ✕       │  ← Mica title bar
+├────────────┬──────────────────────────────┬───────────────────────────────┤
+│ ⌂ Home     │ [Docs ✕][Downloads ✕][＋]      │ [D:\Backup ✕][＋]              │  ← tabs per pane
+│            │ ← → ↑ ⟳  C: › Users › Me › Docs │ ← → ↑ ⟳  D: › Backup          │  ← breadcrumb (click to type)
+│ PINNED     │ ┌──────────────────────────┐ │ ┌───────────────────────────┐ │
+│ ★ Projects │ │ Name        Date    Size │ │ │ Name        Date    Size  │ │
+│ ★ Photos   │ │ 📁 Reports   ...         │ │ │ 📁 2025      ...          │ │
+│            │ │ 📄 cv.pdf    ...   210KB │ │ │ 📁 2026      ...          │ │
+│ DRIVES     │ │ ...                       │ │ │ ...                       │ │
+│ 💽 C: ▓▓▓░ │ └──────────────────────────┘ │ └───────────────────────────┘ │
+│ 💽 D: ▓░░░ │  ▌active pane = accent edge   │   (second pane: Ctrl+\)       │
+│ 🔌 E: USB  │                              │                               │
+│ 🌐 Z: NAS  │                              │                               │
+│ + Connect… │                              │                               │
+├────────────┴──────────────────────────────┴───────────────────────────────┤
+│ 3 of 128 selected · 4.2 MB          C: 112 GB free     ⇅ 1 operation       │  ← status bar
+└───────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Sidebar:** Home, Pinned, Drives (with usage bars), Network, Recycle Bin and "+ Connect network drive…".
+- **Panes:** single pane at startup; `Ctrl+\` toggles the second pane (side by side or stacked). The active pane gets an accent border.
+- **Views:** Details (default), List and Tiles/Thumbnails. Each folder remembers its own view and sort order.
+- **Home page:** Pinned folders, Frequent folders and Recent files.
+- **Operations flyout:** running copies and moves with progress, pause and cancel.
+- **Optional preview pane:** images, text and code, plus PDF and Office files through the built-in Windows preview handlers.
+
+### Keyboard (Explorer and Total Commander habits)
+| Key | Action |
+|---|---|
+| `Ctrl+T` / `Ctrl+W` / `Ctrl+Tab` | New, close and switch tab |
+| `Ctrl+\` | Toggle dual pane |
+| `Tab` | Switch active pane |
+| `F5` / `F6` | Copy / move the selection to the other pane |
+| `F2` | Rename |
+| `Ctrl+L` or `Alt+D` | Edit the path |
+| `Alt+←/→/↑`, `Backspace` | Back, forward, up |
+| Type letters | Instant filter for the current folder |
+| `Ctrl+Shift+N` | New folder |
+| `Delete` / `Shift+Delete` | Recycle Bin / permanent delete (with confirmation) |
+
+---
+
+## 5. Architecture
+
+```
+Tandem.slnx
+├─ src/Tandem.App        WinUI 3 UI: windows, panes, tabs, views (MVVM)
+├─ src/Tandem.Core       Plain .NET with no UI: navigation, tabs/session model,
+│                        history, quick access, settings, sorting and filtering
+├─ src/Tandem.Shell      Windows interop (CsWin32): fast enumeration, icons and
+│                        thumbnails, context menu, IFileOperation, drag/drop,
+│                        drives and device notifications, network drive mapping
+└─ tests/Tandem.Tests    xUnit tests for Core and Shell (temp-folder based)
+```
+
+### Key technical decisions
+| Area | Approach | Why |
+|---|---|---|
+| Listing folders | `FindFirstFileExW` (basic info, large fetch) on a background thread. Results stream to the UI in batches. | 5–10× faster than going through the shell namespace. The first rows appear immediately. |
+| Virtual folders (This PC, Recycle Bin, Network) | Shell namespace (`IShellFolder`), used only for these folders | Correct behavior where it matters |
+| Big folders | Virtualized list. Only visible rows are created. | 100k items stay smooth. |
+| Icons and thumbnails | `IShellItemImageFactory` / `SHGetFileInfo` on background threads, with caching per extension | No UI stalls, and the same icons Explorer shows |
+| Live updates | `ReadDirectoryChangesW` with debounce of about 100 ms | Changes made by other apps appear instantly. |
+| Copy, move, delete, rename | Windows `IFileOperation` with a progress sink. Our own operations queue shows progress. | Recycle Bin, UAC elevation, conflict handling and long paths all work the way they do in Explorer. |
+| Drag and drop | OLE `IDataObject` (CF_HDROP and shell IDList) | Works between our panes and with Explorer, the desktop, email and browsers. |
+| Right-click menu | The real shell context menu (`IContextMenu`), with our own items on top | 7-Zip, Git, VS Code and other extensions all show up. |
+| Drives | `GetLogicalDrives` and `GetDiskFreeSpaceEx`, plus device-change notifications. `WNetAddConnection2` / `WNetCancelConnection2` for network drives. | Live drive list and a "Connect…" button |
+| Slow or offline drives | Every disk call is async with a timeout. A dead network share shows "unavailable" and never freezes the window. | Fixes Explorer's biggest annoyance |
+| Recent files | Our own open history in SQLite, merged with the Windows Recent folder | Also shows files you opened outside Tandem |
+| Settings and session | JSON settings. Tabs and panes are autosaved and restored at startup or after a crash. | Robustness |
+| Crash safety | Global exception handler and logging to `%LOCALAPPDATA%\Tandem\logs`. | Robustness |
+| Distribution | Self-contained, NativeAOT, unpackaged `.exe`. MSIX is optional later. | Fast startup, no runtime install |
+
+---
+
+## 6. Roadmap (milestones)
+
+Each milestone ends with a working, runnable app and a git commit.
+
+| # | Milestone | Contents |
+|---|---|---|
+| **M0** | Skeleton | Solution, WinUI 3 window with Mica and custom title bar, NativeAOT build confirmed, startup time measured |
+| **M1** | Browsing | Sidebar with drives, fast folder listing, Details view (sort and resize columns), back/forward/up, breadcrumb and editable path, async icons, open files, live folder updates |
+| **M2** | Tabs + dual pane | Tabs per pane (reorder, close, middle-click, duplicate), split view toggle, active pane, session restore |
+| **M3** | File operations | Copy/cut/paste, F5/F6 to the other pane, drag and drop (internal and external), rename, new folder, delete to Recycle Bin, operations queue with progress |
+| **M4** | Shell integration | Native context menu, Properties dialog, thumbnails/grid view, USB plug-in and removal detection, map/disconnect network drives |
+| **M5** | Home / Quick Access | Pinned folders (drag to pin), frequent folders, recent files, clear history |
+| **M6** | Polish | Type-to-filter, search (Windows Search index), preview pane, settings page, shortcuts, hidden-files toggle, installer |
+| Later | Optional | Make default (Win+E / folder open), archive browsing, SFTP, instant search index, tab tear-off into a new window |
+
+**M0–M3 is the "usable every day" point.**
+
+### Quality gates
+- Unit tests for Core (navigation, history, sorting, session) and Shell (enumeration and file operations in temp folders).
+- Performance check each milestone: startup time, a 10k/100k-file folder, and memory use.
+- Manual checklist: USB plug/unplug, disconnected network drive, access-denied folder, 260+ character paths, Unicode names, drag to and from Explorer.
+
+---
+
+## 7. Risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| WinUI 3 drag-and-drop with external apps has rough edges | Use OLE drag/drop directly through interop where WinUI falls short. Test early, in M3. |
+| Third-party shell extensions (context menu or thumbnails) can crash the process | Session autosave and crash restore. Out-of-process thumbnail host later if needed. |
+| NativeAOT and WinUI trimming warnings | Confirm the AOT build in M0, before any feature work. |
+| Scope creep | Strict milestones. The "Later" list stays later. |
+
+---
+
+## 8. Decisions
+
+| Question | Decision |
+|---|---|
+| Name | **Tandem** |
+| Stack | .NET 10 + WinUI 3 + NativeAOT |
+| Startup layout | **Single pane**; dual pane via `Ctrl+\` |
+| Version control | Git, one commit per milestone |
