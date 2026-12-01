@@ -94,11 +94,20 @@ public sealed partial class PaneView
     private void ShowWindowsMenu(IReadOnlyList<FileItem> selected, IReadOnlyList<string> paths)
     {
         var (x, y) = Files.MenuAnchor;
-        var extended = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift)
-            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
         var singleFolder = selected is [{ IsDirectory: true } folder] ? folder : null;
 
-        Tandem.Shell.Menus.ShellContextMenu.Show(Owner, paths, Location, x, y, extended, verb =>
+        // Tandem's own commands, added to Windows' menu.
+        var extras = new List<Tandem.Shell.Menus.MenuExtra>();
+        if (singleFolder is not null)
+            extras.Add(new("Open in new tab", () => OpenInNewTabRequested?.Invoke(singleFolder.FullPath)));
+        if (selected.Count > 0 && HasOtherPane?.Invoke() == true)
+        {
+            extras.Add(new("Copy to other pane\tF5", () => TransferRequested?.Invoke(paths, false)));
+            extras.Add(new("Move to other pane\tF6", () => TransferRequested?.Invoke(paths, true)));
+        }
+
+        // Always the extended menu (what Explorer shows with Shift held).
+        Tandem.Shell.Menus.ShellContextMenu.Show(Owner, paths, Location, x, y, extended: true, verb =>
         {
             switch (verb.ToLowerInvariant())
             {
@@ -123,7 +132,7 @@ public sealed partial class PaneView
                 default:
                     return false; // everything else (extensions, Open with, Send to, Properties, ...) runs as in Explorer
             }
-        });
+        }, extras);
     }
 
     /// <summary>Shows a short informational message above the file list.</summary>

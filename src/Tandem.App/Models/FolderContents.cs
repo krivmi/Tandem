@@ -100,6 +100,7 @@ public sealed class FolderContents
     {
         SortColumn.Size => a.Size == b.Size,
         SortColumn.DateModified => a.LastWriteTimeUtc == b.LastWriteTimeUtc,
+        SortColumn.Status => a.CloudStatus == b.CloudStatus,
         _ => true, // name and type don't change without a rename (which arrives as delete + create)
     };
 

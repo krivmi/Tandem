@@ -20,6 +20,7 @@ public sealed partial class FileListView : UserControl
     private static readonly Column[] Columns =
     [
         new(SortColumn.Name, "Name", 120),
+        new(SortColumn.Status, "Status", 50),
         new(SortColumn.DateModified, "Date modified", 80),
         new(SortColumn.Type, "Type", 60),
         new(SortColumn.Size, "Size", 60, AlignRight: true),
@@ -28,15 +29,19 @@ public sealed partial class FileListView : UserControl
     // Name (index 0) fills whatever space is left, so a half-width pane still shows every
     // column. The other columns have fixed, user-resizable widths.
     private const double NameMinWidth = 120;
-    private const int TypeColumn = 2;
+    private const int StatusColumn = 1;
+    private const int TypeColumn = 3;
     private const double ComfortableNameWidth = 200;
-    private readonly double[] _widths = [0, 130, 120, 90];
+    private readonly double[] _widths = [0, 64, 130, 120, 90];
     private readonly FontIcon[] _sortGlyphs = new FontIcon[Columns.Length];
     private readonly UIElement[] _headerCells = new UIElement[Columns.Length * 2];
 
     // Narrow panes (e.g. two panes in a small window) hide the Type column, which the icon
     // already conveys, rather than squeezing the names.
     private bool _typeHidden;
+    // Status (OneDrive sync state) only shows in synced folders, like Explorer.
+    private bool _statusShown;
+    private double _availableWidth;
     private FolderContents? _contents;
 
     public FileListView()
@@ -73,9 +78,13 @@ public sealed partial class FileListView : UserControl
     public void Show(FolderContents contents)
     {
         _contents = contents;
+        SetStatusColumn(Tandem.Shell.Files.CloudFolders.IsInSyncRoot(contents.Path));
         Bind(contents.Items);
         UpdateSortGlyphs(contents.Sort);
     }
+
+    /// <summary>Whether the Status column is showing (the folder is in OneDrive or another synced folder).</summary>
+    public bool ShowsStatus => _statusShown;
 
     /// <summary>Call after <see cref="FolderContents.Resort"/> (the collection is replaced). Keeps the selection.</summary>
     public void ShowResorted(FolderContents contents)
@@ -145,7 +154,7 @@ public sealed partial class FileListView : UserControl
             var index = i;
             Header.ColumnDefinitions.Add(i == 0
                 ? new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = NameMinWidth }
-                : new ColumnDefinition { Width = new GridLength(_widths[i]) });
+                : new ColumnDefinition { Width = new GridLength(EffectiveWidth(i)) });
 
             _sortGlyphs[i] = new FontIcon { Glyph = "", FontSize = 10, Visibility = Visibility.Collapsed };
             var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
@@ -179,6 +188,7 @@ public sealed partial class FileListView : UserControl
             Header.Children.Add(splitter);
             _headerCells[i * 2 + 1] = splitter;
         }
+        ApplyHeaderVisibility();
 
     }
 
@@ -188,27 +198,55 @@ public sealed partial class FileListView : UserControl
     /// </summary>
     private void Resize(int edge, double delta)
     {
-        var column = edge == 0 ? 1 : edge;
-        if (edge == 0) delta = -delta;
+        var column = edge;
+        if (edge == 0)
+        {
+            // Name's edge trades with the first visible column after it (Status is often hidden).
+            column = 1;
+            while (column < Columns.Length - 1 && IsHidden(column)) column++;
+            delta = -delta;
+        }
         _widths[column] = Math.Max(Columns[column].MinWidth, _widths[column] + delta);
         Header.ColumnDefinitions[column].Width = new GridLength(EffectiveWidth(column));
         ApplyToRealizedRows();
     }
 
-    private double EffectiveWidth(int column) => column == TypeColumn && _typeHidden ? 0 : _widths[column];
+    private bool IsHidden(int column) =>
+        (column == TypeColumn && _typeHidden) || (column == StatusColumn && !_statusShown);
 
-    private void UpdateResponsiveColumns(double available)
+    private double EffectiveWidth(int column) => IsHidden(column) ? 0 : _widths[column];
+
+    private void SetStatusColumn(bool shown)
     {
-        var fixedWidth = _widths[1] + _widths[2] + _widths[3] + 16; // + header/row padding
-        var hide = available < ComfortableNameWidth + fixedWidth;
-        if (hide == _typeHidden) return;
+        if (shown == _statusShown) return;
+        _statusShown = shown;
+        UpdateResponsiveColumns(_availableWidth, force: true);
+    }
+
+    private void UpdateResponsiveColumns(double available, bool force = false)
+    {
+        _availableWidth = available;
+        var fixedWidth = 16.0; // header/row padding
+        for (var i = 1; i < _widths.Length; i++)
+            if (i != TypeColumn && !IsHidden(i)) fixedWidth += _widths[i];
+        fixedWidth += _widths[TypeColumn];
+        var hide = available > 0 && available < ComfortableNameWidth + fixedWidth;
+        if (hide == _typeHidden && !force) return;
 
         _typeHidden = hide;
-        var visibility = hide ? Visibility.Collapsed : Visibility.Visible;
-        _headerCells[TypeColumn * 2].Visibility = visibility;
-        _headerCells[TypeColumn * 2 + 1].Visibility = visibility;
-        Header.ColumnDefinitions[TypeColumn].Width = new GridLength(EffectiveWidth(TypeColumn));
+        ApplyHeaderVisibility();
         ApplyToRealizedRows();
+    }
+
+    private void ApplyHeaderVisibility()
+    {
+        for (var i = 1; i < Columns.Length; i++)
+        {
+            var visibility = IsHidden(i) ? Visibility.Collapsed : Visibility.Visible;
+            _headerCells[i * 2].Visibility = visibility;
+            _headerCells[i * 2 + 1].Visibility = visibility;
+            Header.ColumnDefinitions[i].Width = new GridLength(EffectiveWidth(i));
+        }
     }
 
     private void ApplyToRealizedRows()
@@ -226,14 +264,14 @@ public sealed partial class FileListView : UserControl
 
     private void ApplyWidths(Grid row)
     {
-        // A zero-width grid column doesn't clip its content, so hide the row's Type text too.
-        // (Row children are: name, date, type, size, in that order.)
-        var typeVisibility = _typeHidden ? Visibility.Collapsed : Visibility.Visible;
-        if (row.Children.Count > TypeColumn && row.Children[TypeColumn].Visibility != typeVisibility)
-            row.Children[TypeColumn].Visibility = typeVisibility;
-
+        // A zero-width grid column doesn't clip its content, so hide hidden columns' cells too.
+        // (Row children are: name, status, date, type, size, in that order.)
         for (var i = 1; i < _widths.Length; i++)
         {
+            var visibility = IsHidden(i) ? Visibility.Collapsed : Visibility.Visible;
+            if (row.Children.Count > i && row.Children[i].Visibility != visibility)
+                row.Children[i].Visibility = visibility;
+
             var width = EffectiveWidth(i);
             if (row.ColumnDefinitions[i].Width.Value != width)
                 row.ColumnDefinitions[i].Width = new GridLength(width);

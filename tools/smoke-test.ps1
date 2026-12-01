@@ -163,8 +163,14 @@ public static class Fg {
 
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
 
-  /// <summary>Left click in screen pixels.</summary>
-  /// <summary>Right click with Shift held (opens Windows' full context menu in Tandem).</summary>
+  /// <summary>Plain right click in screen pixels.</summary>
+  public static void RightClick(int x, int y) {
+    Send(M(x, y, 0)); System.Threading.Thread.Sleep(80);
+    Send(M(x, y, 0x0008)); System.Threading.Thread.Sleep(60);
+    Send(M(x, y, 0x0010));
+  }
+
+  /// <summary>Right click with Shift held.</summary>
   public static void ShiftRightClick(int x, int y) {
     Send(M(x, y, 0)); System.Threading.Thread.Sleep(80);
     Send(K(0x10, 0, 0));
@@ -187,6 +193,27 @@ public static class Fg {
     if (owner != pid) return 0;
     var menu = SendMessage(h, 0x01E1, IntPtr.Zero, IntPtr.Zero); // MN_GETHMENU
     return menu == IntPtr.Zero ? 0 : GetMenuItemCount(menu);
+  }
+
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetMenuString(IntPtr menu, uint item, System.Text.StringBuilder text, int max, uint flags);
+
+  /// <summary>The item texts (without "&amp;" and shortcuts) of the open classic menu of process <paramref name="pid"/>.</summary>
+  public static string[] OpenMenuTexts(uint pid) {
+    var h = FindWindow("#32768", null);
+    if (h == IntPtr.Zero || !IsWindowVisible(h)) return new string[0];
+    uint owner; GetWindowThreadProcessId(h, out owner);
+    if (owner != pid) return new string[0];
+    var menu = SendMessage(h, 0x01E1, IntPtr.Zero, IntPtr.Zero);
+    if (menu == IntPtr.Zero) return new string[0];
+    var list = new System.Collections.Generic.List<string>();
+    for (int i = 0; i < GetMenuItemCount(menu); i++) {
+      var sb = new System.Text.StringBuilder(256);
+      GetMenuString(menu, (uint)i, sb, 256, 0x400); // MF_BYPOSITION
+      var t = sb.ToString().Replace("&", "");
+      var tab = t.IndexOf('\t');
+      list.Add(tab >= 0 ? t.Substring(0, tab) : t);
+    }
+    return list.ToArray();
   }
 
   /// <summary>Alt+Enter.</summary>
@@ -460,18 +487,32 @@ try {
     $ok = WaitFor { $null -ne (FindByName 'Date modified' $CT::Button) -and (RowsOf (ListOf 0))[0].Current.BoundingRectangle.Width -gt $listWidth / 2 }
     Check 'Ctrl+Shift+6 switches back to details' $ok
 
-    # Windows' own context menu (Shift+right-click), then close it with Esc.
+    # A plain right-click opens Windows' extended menu right away, then Esc closes it.
     $target = (RowsOf (ListOf 0) | Where-Object { $_.Current.Name -eq (Shown 'file2.txt') }).Current.BoundingRectangle
     EnsureForeground
-    [Fg]::ShiftRightClick([int]($target.Left + 60), [int]($target.Top + $target.Height / 2))
+    [Fg]::RightClick([int]($target.Left + 60), [int]($target.Top + $target.Height / 2))
     # Classic Win32 menus aren't reliably visible to UI Automation; look for the menu window itself.
     $ok = WaitFor { [Fg]::OpenMenuItems([uint32]$proc.Id) -gt 5 } 5000
-    Check "Shift+right-click opens Windows' full context menu" $ok "items: $([Fg]::OpenMenuItems([uint32]$proc.Id))"
+    $texts = [Fg]::OpenMenuTexts([uint32]$proc.Id)
+    Check "right-click opens Windows' full context menu" $ok "items: $($texts.Count)"
+    # "Copy as path" is one of the extended (Shift) verbs.
+    Check 'the menu includes extended verbs' ($texts -contains 'Copy as path') ($texts -join ' | ')
     [Fg]::Key(0x1B, $false)                               # Esc closes it
     Start-Sleep -Milliseconds 400
     [Fg]::Key(0x1B, $false)
     $proc.Refresh()
     Check 'closing the Windows menu leaves Tandem running' (-not $proc.HasExited)
+
+    # On a folder, Tandem adds "Open in new tab" to Windows' menu.
+    $target = (RowsOf (ListOf 0) | Where-Object { $_.Current.Name -eq 'alpha' }).Current.BoundingRectangle
+    EnsureForeground
+    [Fg]::RightClick([int]($target.Left + 60), [int]($target.Top + $target.Height / 2))
+    WaitFor { [Fg]::OpenMenuItems([uint32]$proc.Id) -gt 5 } 5000 | Out-Null
+    $texts = [Fg]::OpenMenuTexts([uint32]$proc.Id)
+    Check "a folder's menu has Tandem's 'Open in new tab'" ($texts -contains 'Open in new tab') ($texts -join ' | ')
+    [Fg]::Key(0x1B, $false)
+    Start-Sleep -Milliseconds 400
+    [Fg]::Key(0x1B, $false)
 
     # Alt+Enter opens the Properties dialog.
     $row = SelectRow (ListOf 0) (Shown 'file2.txt')

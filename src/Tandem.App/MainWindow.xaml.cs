@@ -76,6 +76,9 @@ public sealed partial class MainWindow : Window
     private void BuildSidebar()
     {
         AddLocationItem(Sidebar.MenuItems, "Home", Locations.Home, "");
+        // OneDrive accounts right under Home, as in Explorer (cloud; a synced SharePoint library: library).
+        foreach (var cloud in Tandem.Shell.Files.CloudFolders.OneDrive())
+            AddLocationItem(Sidebar.MenuItems, cloud.Name, cloud.Path, cloud.IsLibrary ? "" : "");
 
         Sidebar.MenuItems.Add(new NavigationViewItemHeader { Content = "Folders" });
         foreach (var folder in KnownFolders.GetAll())
@@ -140,7 +143,7 @@ public sealed partial class MainWindow : Window
         if (sender is not NavigationViewItem { Tag: string location } || Locations.IsHome(location)) return;
         e.Handled = true;
         var (x, y) = Shell.Menus.ShellContextMenu.CursorPosition();
-        Shell.Menus.ShellContextMenu.Show(WindowHandle.Value, new[] { location }, location, x, y, extended: false, verb =>
+        Shell.Menus.ShellContextMenu.Show(WindowHandle.Value, new[] { location }, location, x, y, extended: true, verb =>
         {
             switch (verb.ToLowerInvariant())
             {

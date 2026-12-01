@@ -9,6 +9,7 @@ public enum SortColumn
     DateModified,
     Type,
     Size,
+    Status,
 }
 
 public readonly record struct SortOrder(SortColumn Column, bool Descending)
@@ -74,6 +75,7 @@ public sealed class FileEntryComparer : IComparer<FileEntry>
                 ? 0
                 : TypeKey(x.TypeName).AsSpan().SequenceCompareTo(TypeKey(y.TypeName)),
             SortColumn.Size => x.Size.CompareTo(y.Size),
+            SortColumn.Status => x.CloudStatus.CompareTo(y.CloudStatus),
             _ => 0,
         };
 

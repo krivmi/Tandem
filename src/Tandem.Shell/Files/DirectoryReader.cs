@@ -49,7 +49,11 @@ public static class DirectoryReader
         var result = new List<FileEntry>();
         try
         {
-            var enumerable = new FileSystemEnumerable<FileEntry>(folder, ToEntry, Options)
+            // In OneDrive and other synced folders, also work out each entry's sync status.
+            var transform = CloudFolders.IsInSyncRoot(folder)
+                ? (FileSystemEnumerable<FileEntry>.FindTransform)ToCloudEntry
+                : ToEntry;
+            var enumerable = new FileSystemEnumerable<FileEntry>(folder, transform, Options)
             {
                 ShouldIncludePredicate = (ref FileSystemEntry e) => IsVisible(e.Attributes, options),
             };
@@ -93,6 +97,9 @@ public static class DirectoryReader
                 Size = info is FileInfo f ? f.Length : 0,
                 LastWriteTimeUtc = info.LastWriteTimeUtc,
                 Attributes = info.Attributes,
+                CloudStatus = CloudFolders.IsInSyncRoot(path)
+                    ? CloudStatuses.FromAttributes(info.Attributes, info is DirectoryInfo)
+                    : CloudStatus.None,
             };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -117,6 +124,17 @@ public static class DirectoryReader
         Size = e.IsDirectory ? 0 : e.Length,
         LastWriteTimeUtc = e.LastWriteTimeUtc.UtcDateTime,
         Attributes = e.Attributes,
+    };
+
+    private static FileEntry ToCloudEntry(ref FileSystemEntry e) => new()
+    {
+        Name = e.FileName.ToString(),
+        FullPath = e.ToFullPath(),
+        IsDirectory = e.IsDirectory,
+        Size = e.IsDirectory ? 0 : e.Length,
+        LastWriteTimeUtc = e.LastWriteTimeUtc.UtcDateTime,
+        Attributes = e.Attributes,
+        CloudStatus = CloudStatuses.FromAttributes(e.Attributes, e.IsDirectory),
     };
 
     private static FolderReadException Classify(Exception ex, string path)

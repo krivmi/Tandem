@@ -74,5 +74,6 @@ public sealed partial class FileListView
         if (args.Item is not FileItem item) return;
         IconCache.Instance.Request(item);
         if (_viewMode != ViewMode.Details) ThumbnailCache.Instance.Request(item, ThumbnailPixels());
+        else if (_statusShown && !item.ProviderStatusRequested) item.RequestProviderStatus();
     }
 }

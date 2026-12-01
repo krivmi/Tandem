@@ -68,10 +68,11 @@ Recycle Bin.
 | New folder | Ctrl+Shift+N, then type its name |
 | Delete | Del → Recycle Bin (no question, like Explorer); Shift+Del → permanently, after Windows asks. Where there is no Recycle Bin, Windows warns first |
 | Copy path | Ctrl+Shift+C |
-| More | Right-click a file or empty space; toolbar buttons (a "…" menu in narrow panes) |
-| Windows' full menu | **More options** at the bottom of the right-click menu, or Shift+right-click. All extensions (7-Zip, Git, VS Code, Open with, Send to, New) |
+| Right-click menu | Windows' full menu with extended verbs (as with Shift in Explorer), opened straight away on a file or empty space, or with the Menu key / Shift+F10. All extensions (7-Zip, Git, VS Code, Open with, Send to, New, Copy as path). Tandem adds **Open in new tab** (folders) and **Copy / Move to other pane** (dual pane) |
+| More | Toolbar buttons (a "…" menu in narrow panes) |
 | Properties | Alt+Enter, or right-click → Properties |
 | Views | View button (top right of the toolbar): Details, Medium icons, Large icons with thumbnails, and Sort by. Ctrl+Shift+6 / 3 / 2. Each folder remembers its view and sort |
+| OneDrive | Each signed-in OneDrive (and synced SharePoint library) sits under Home in the sidebar. In synced folders a **Status** column shows each item's state, as in Explorer: available when online (cloud), available on this device (check), always available (filled check), sync pending, sync problem. Sort by it from the column header or View → Sort by |
 | Drives | USB drives appear and disappear by themselves. Right-click a drive for Windows' menu (Eject, Disconnect, Format, Properties). **Connect / Disconnect network drive…** at the bottom of the sidebar |
 | Shortcuts | A shortcut (.lnk) to a folder opens the folder in Tandem |
 

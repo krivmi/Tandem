@@ -4,6 +4,9 @@ using Tandem.Shell.Interop;
 
 namespace Tandem.Shell.Menus;
 
+/// <summary>An item Tandem adds to Windows' menu. "\t" separates the text from its shortcut.</summary>
+public sealed record MenuExtra(string Text, Action Run);
+
 /// <summary>
 /// Windows' own right-click menu (the full "Show more options" menu), with every installed
 /// extension: 7-Zip, Git, VS Code, "Open with", "Send to", "New", Properties, ... Must run on
@@ -22,6 +25,10 @@ public static unsafe partial class ShellContextMenu
     private const int SW_SHOWNORMAL = 1;
     private const uint FirstCommand = 1;
     private const uint LastCommand = 0x7FFF;
+    private const uint FirstExtra = 0x8000;
+    private const uint MF_BYPOSITION = 0x400;
+    private const uint MF_STRING = 0x0;
+    private const uint MF_SEPARATOR = 0x800;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct CMINVOKECOMMANDINFOEX
@@ -49,9 +56,11 @@ public static unsafe partial class ShellContextMenu
     /// when <paramref name="paths"/> is empty, for the background of <paramref name="folder"/>
     /// (with "New", "Paste", "Properties"). <paramref name="intercept"/> gets the chosen verb
     /// ("open", "rename", "delete", ...) and returns true if Tandem handled it itself.
-    /// <paramref name="extended"/> = Shift was held: show extended verbs.
+    /// <paramref name="extended"/>: show extended verbs too (as with Shift in Explorer).
+    /// <paramref name="extras"/> go after the first group ("Open", "Open in new window", ...).
     /// </summary>
-    public static void Show(nint hwnd, IReadOnlyList<string> paths, string folder, int screenX, int screenY, bool extended, Func<string, bool> intercept)
+    public static void Show(nint hwnd, IReadOnlyList<string> paths, string folder, int screenX, int screenY, bool extended,
+        Func<string, bool> intercept, IReadOnlyList<MenuExtra>? extras = null)
     {
         using var handle = Create(hwnd, paths, folder);
         if (handle is null) return;
@@ -63,6 +72,7 @@ public static unsafe partial class ShellContextMenu
             var hr = handle.Menu.QueryContextMenu(hmenu, 0, FirstCommand, LastCommand, flags);
             Log.Debug($"Context menu: QueryContextMenu hr=0x{hr:X8}, {GetMenuItemCount(hmenu)} items, showing at {screenX},{screenY}");
             if (hr < 0) return;
+            if (extras is { Count: > 0 }) InsertExtras(hmenu, extras);
 
             WindowHooks.ActiveMenu = handle.Menu;
             uint command;
@@ -77,6 +87,11 @@ public static unsafe partial class ShellContextMenu
             if (command == 0)
             {
                 Log.Debug($"Context menu: dismissed (last error {Marshal.GetLastPInvokeError()})");
+                return;
+            }
+            if (command >= FirstExtra)
+            {
+                extras![(int)(command - FirstExtra)].Run();
                 return;
             }
 
@@ -138,6 +153,28 @@ public static unsafe partial class ShellContextMenu
     }
 
     // ---------------------------------------------------------------- plumbing
+
+    /// <summary>Inserts the extras as their own group, before the first separator (after "Open").</summary>
+    private static void InsertExtras(nint hmenu, IReadOnlyList<MenuExtra> extras)
+    {
+        var count = GetMenuItemCount(hmenu);
+        var position = count;
+        for (var i = 0; i < count; i++)
+        {
+            if ((GetMenuState(hmenu, (uint)i, MF_BYPOSITION) & MF_SEPARATOR) != 0)
+            {
+                position = i;
+                break;
+            }
+        }
+
+        // Group: separator, extras (a trailing separator follows when the extras land before one).
+        var at = (uint)position;
+        if (position > 0) InsertMenuW(hmenu, at++, MF_BYPOSITION | MF_SEPARATOR, 0, null);
+        for (var i = 0; i < extras.Count; i++)
+            InsertMenuW(hmenu, at++, MF_BYPOSITION | MF_STRING, (nuint)(FirstExtra + i), extras[i].Text);
+        if (position == 0 && count > 0) InsertMenuW(hmenu, at, MF_BYPOSITION | MF_SEPARATOR, 0, null);
+    }
 
     private sealed class MenuHandle(IContextMenu menu, List<nint> pidls) : IDisposable
     {
@@ -283,6 +320,13 @@ public static unsafe partial class ShellContextMenu
 
     [LibraryImport("user32.dll")]
     private static partial int GetMenuItemCount(nint hMenu);
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetMenuState(nint hMenu, uint uId, uint uFlags);
+
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool InsertMenuW(nint hMenu, uint uPosition, uint uFlags, nuint uIDNewItem, string? lpNewItem);
 
     [LibraryImport("user32.dll")]
     private static partial uint GetMenuItemID(nint hMenu, int nPos);

@@ -10,6 +10,9 @@ public sealed class FileEntry
     public DateTime LastWriteTimeUtc { get; init; }
     public FileAttributes Attributes { get; init; }
 
+    /// <summary>Sync state in a OneDrive (or other cloud) folder; <see cref="CloudStatus.None"/> elsewhere.</summary>
+    public CloudStatus CloudStatus { get; init; }
+
     /// <summary>Friendly type, e.g. "Text Document". Filled in by the shell layer.</summary>
     public string TypeName { get; set; } = "";
 

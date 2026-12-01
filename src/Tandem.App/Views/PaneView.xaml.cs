@@ -479,9 +479,10 @@ public sealed partial class PaneView : UserControl
         var sortMenu = new MenuFlyoutSubItem { Text = "Sort by", Icon = new FontIcon { Glyph = "" } };
         foreach (var (column, label) in new[]
         {
-            (SortColumn.Name, "Name"), (SortColumn.DateModified, "Date modified"), (SortColumn.Type, "Type"), (SortColumn.Size, "Size"),
+            (SortColumn.Name, "Name"), (SortColumn.Status, "Status"), (SortColumn.DateModified, "Date modified"), (SortColumn.Type, "Type"), (SortColumn.Size, "Size"),
         })
         {
+            if (column == SortColumn.Status && !Files.ShowsStatus) continue;
             var item = new RadioMenuFlyoutItem { Text = label, GroupName = "sort", IsChecked = _sort.Column == column };
             item.Click += (_, _) => ApplySort(_sort.Column == column ? _sort : new SortOrder(column, column is SortColumn.DateModified or SortColumn.Size));
             sortMenu.Items.Add(item);

@@ -1,6 +1,8 @@
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Tandem.Core.Files;
 using Tandem.Core.Formatting;
+using Tandem.Shell.Files;
 using Tandem.Shell.Icons;
 
 namespace Tandem.Models;
@@ -38,6 +40,69 @@ public sealed partial class FileItem : ObservableObject
     public string TypeText => Entry.TypeName;
 
     public string SizeText => Entry.IsDirectory ? "" : SizeFormatter.Format(Entry.Size);
+
+    /// <summary>Status column glyph (Segoe Fluent Icons), like Explorer's OneDrive icons.</summary>
+    private CloudStatus? _providerStatus;
+
+    /// <summary>The sync state the cloud provider reports, asked once the row is shown (see FileListView).</summary>
+    public CloudStatus? ProviderStatus
+    {
+        get => _providerStatus;
+        set
+        {
+            if (_providerStatus == value) return;
+            _providerStatus = value;
+            OnPropertyChanged(nameof(StatusGlyph));
+            OnPropertyChanged(nameof(StatusText));
+            OnPropertyChanged(nameof(StatusBrush));
+        }
+    }
+
+    /// <summary>Whether <see cref="ProviderStatus"/> has been asked for.</summary>
+    public bool ProviderStatusRequested { get; private set; }
+
+    /// <summary>
+    /// Asks the cloud provider for this item's state in the background. Only it knows a folder's
+    /// state (it sums up the contents) or whether a file still has to upload.
+    /// </summary>
+    public async void RequestProviderStatus()
+    {
+        ProviderStatusRequested = true;
+        var version = Entry;
+        try
+        {
+            var status = await ThumbnailWorkers.RunAsync(() => CloudState.Query(version.FullPath));
+            if (ReferenceEquals(Entry, version)) ProviderStatus = status; // not replaced by a newer change meanwhile
+        }
+        catch (Exception ex)
+        {
+            Tandem.Core.Diagnostics.Log.Debug($"Sync state of {version.FullPath}: {ex.Message}");
+        }
+    }
+
+    /// <summary>What the Status column shows: the provider's answer, or the guess from attributes until then.</summary>
+    public CloudStatus Status => _providerStatus ?? Entry.CloudStatus;
+
+    public string StatusGlyph => Status switch
+    {
+        CloudStatus.OnlineOnly => "\uE753",      // cloud
+        CloudStatus.Available => "\uE930",       // check in a circle
+        CloudStatus.AlwaysAvailable => "\uEC61", // check in a filled circle
+        CloudStatus.SyncPending => "\uE895",     // sync arrows
+        CloudStatus.Problem => "\uE7BA",         // warning
+        _ => "",
+    };
+
+    /// <summary>Status column tooltip and screen-reader text (null: no tooltip).</summary>
+    public string? StatusText => CloudStatuses.Describe(Status);
+
+    public Brush StatusBrush => (Brush)Application.Current.Resources[
+        Status switch
+        {
+            CloudStatus.Available or CloudStatus.AlwaysAvailable => "SystemFillColorSuccessBrush",
+            CloudStatus.Problem => "SystemFillColorCautionBrush",
+            _ => "AccentTextFillColorPrimaryBrush",
+        }];
 
     /// <summary>Hidden files are drawn faded, like in Explorer.</summary>
     public double Opacity => Entry.IsHidden ? 0.55 : 1.0;
@@ -83,6 +148,11 @@ public sealed partial class FileItem : ObservableObject
         OnPropertyChanged(nameof(DateText));
         OnPropertyChanged(nameof(SizeText));
         OnPropertyChanged(nameof(Opacity));
+        OnPropertyChanged(nameof(StatusGlyph));
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(StatusBrush));
+        // Attributes change when a file is downloaded, freed up or pinned: ask again if the row was shown.
+        if (ProviderStatusRequested) RequestProviderStatus();
     }
 
     /// <summary>What screen readers announce for the row (ListView uses the item's ToString()).</summary>

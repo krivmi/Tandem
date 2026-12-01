@@ -1,0 +1,119 @@
+using Microsoft.Win32;
+using Tandem.Core.Diagnostics;
+
+namespace Tandem.Shell.Files;
+
+/// <summary>A signed-in OneDrive folder (or a SharePoint library synced next to it).</summary>
+public sealed record CloudFolder(string Name, string Path, bool IsLibrary);
+
+/// <summary>
+/// OneDrive accounts and every cloud sync root registered with Windows (OneDrive, Synology Drive,
+/// Dropbox, ...). Read from the registry, the same places Explorer uses.
+/// </summary>
+public static class CloudFolders
+{
+    private const string OneDriveAccounts = @"Software\Microsoft\OneDrive\Accounts";
+    private const string SyncRootManager = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager";
+    private const long RootsLifetimeMs = 30_000;
+
+    private static readonly Lock Gate = new();
+    private static string[] _roots = [];
+    private static long _rootsReadAt = long.MinValue / 2;
+
+    /// <summary>The OneDrive folders to show in the sidebar: personal first, then work or school accounts.</summary>
+    public static IReadOnlyList<CloudFolder> OneDrive()
+    {
+        var result = new List<CloudFolder>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using var accounts = Registry.CurrentUser.OpenSubKey(OneDriveAccounts);
+            var names = accounts?.GetSubKeyNames() ?? [];
+            // "Personal", then "Business1", "Business2", ...
+            foreach (var name in names
+                .OrderBy(n => n.StartsWith("Business", StringComparison.OrdinalIgnoreCase))
+                .ThenBy(n => n, StringComparer.OrdinalIgnoreCase))
+            {
+                using var account = accounts!.OpenSubKey(name);
+                if (account?.GetValue("UserFolder") is not string folder || !Directory.Exists(folder)) continue;
+                var personal = name.Equals("Personal", StringComparison.OrdinalIgnoreCase);
+                if (seen.Add(folder))
+                    result.Add(new CloudFolder(personal ? "OneDrive - Personal" : System.IO.Path.GetFileName(folder.TrimEnd('\\')), folder, false));
+
+                // SharePoint / Teams libraries synced for this account: value names are their folders.
+                using var tenants = account.OpenSubKey("Tenants");
+                foreach (var tenant in tenants?.GetSubKeyNames() ?? [])
+                {
+                    using var tenantKey = tenants!.OpenSubKey(tenant);
+                    foreach (var path in tenantKey?.GetValueNames() ?? [])
+                    {
+                        if (System.IO.Path.IsPathFullyQualified(path) && Directory.Exists(path) && seen.Add(path))
+                            result.Add(new CloudFolder(System.IO.Path.GetFileName(path.TrimEnd('\\')), path, true));
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Couldn't read the OneDrive accounts: {ex.Message}");
+        }
+
+        // No registry entries (an older OneDrive): fall back to the environment variables it sets.
+        if (result.Count == 0)
+        {
+            foreach (var (variable, name) in new (string, string?)[] { ("OneDriveConsumer", "OneDrive - Personal"), ("OneDriveCommercial", null), ("OneDrive", null) })
+            {
+                var folder = Environment.GetEnvironmentVariable(variable);
+                if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder) || !seen.Add(folder)) continue;
+                result.Add(new CloudFolder(name ?? System.IO.Path.GetFileName(folder.TrimEnd('\\')), folder, false));
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Whether <paramref name="path"/> is a synced cloud folder or inside one (cheap: the roots are cached).</summary>
+    public static bool IsInSyncRoot(string path)
+    {
+        foreach (var root in Roots())
+        {
+            if (path.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+                && (path.Length == root.Length || path[root.Length] == '\\'))
+                return true;
+        }
+        return false;
+    }
+
+    private static string[] Roots()
+    {
+        lock (Gate)
+        {
+            if (Environment.TickCount64 - _rootsReadAt < RootsLifetimeMs) return _roots;
+            _rootsReadAt = Environment.TickCount64;
+            _roots = ReadRoots();
+            return _roots;
+        }
+    }
+
+    private static string[] ReadRoots()
+    {
+        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using var manager = Registry.LocalMachine.OpenSubKey(SyncRootManager);
+            foreach (var id in manager?.GetSubKeyNames() ?? [])
+            {
+                using var users = manager!.OpenSubKey(id + @"\UserSyncRoots");
+                foreach (var sid in users?.GetValueNames() ?? [])
+                {
+                    if (users!.GetValue(sid) is string path && path.Length > 3) roots.Add(path.TrimEnd('\\'));
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Couldn't read the cloud sync roots: {ex.Message}");
+        }
+        foreach (var folder in OneDrive()) roots.Add(folder.Path.TrimEnd('\\'));
+        return [.. roots];
+    }
+}

@@ -117,6 +117,22 @@ public static class ThumbnailWorkers
         return tcs.Task;
     }
 
+    /// <summary>Runs other shell queries (e.g. a folder's sync state) on the same STA threads, newest first.</summary>
+    public static Task<T> RunAsync<T>(Func<T> work)
+    {
+        var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (Gate)
+        {
+            Work.Push(() =>
+            {
+                try { tcs.SetResult(work()); }
+                catch (Exception ex) { tcs.SetException(ex); }
+            });
+        }
+        Signal.Release();
+        return tcs.Task;
+    }
+
     private static void Run()
     {
         while (true)
