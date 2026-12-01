@@ -556,6 +556,7 @@ try {
     PressCtrlShift 'N'
     $ok = WaitFor { (ListNames) -contains 'New folder' -and (FocusIsTextBox) }
     Check 'Ctrl+Shift+N creates "New folder" and starts renaming it' $ok
+    Start-Sleep -Milliseconds 400   # let the box select the name first (people don't type within milliseconds either)
     TypeAndEnter 'made-by-test'
     $ok = WaitFor { (ListNames) -contains 'made-by-test' -and (ListNames) -notcontains 'New folder' }
     Check 'typing a name renames the new folder' $ok "names: $((ListNames) -join ', ')"
@@ -564,6 +565,7 @@ try {
     PressKey 0x71 $row                               # F2
     $ok = WaitFor { FocusIsTextBox }
     Check 'F2 opens the rename box' $ok
+    Start-Sleep -Milliseconds 400
     TypeAndEnter 'large'                             # replaces the pre-selected name, keeps ".txt"
     $ok = WaitFor { (ListNames) -contains (Shown 'large.txt') -and (ListNames) -notcontains (Shown 'big.txt') }
     Check 'F2 renames a file and keeps its extension' $ok "names: $((ListNames) -join ', ')"

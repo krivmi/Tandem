@@ -12,6 +12,7 @@ param(
     [switch]$Run,
     [switch]$Publish,
     [switch]$Smoke,
+    [switch]$Package,
     [ValidateSet('x64', 'arm64')][string]$Arch = 'x64'
 )
 
@@ -26,6 +27,15 @@ function Invoke-Step([string]$Name, [scriptblock]$Body) {
     Write-Host "==> $Name" -ForegroundColor Cyan
     & $Body
     if ($LASTEXITCODE -ne 0) { throw "$Name failed (exit code $LASTEXITCODE)" }
+}
+
+if ($Package) {
+    # A separate publish folder, so a Tandem running from publish\win-x64 can't block it.
+    $out = "publish\package-$Arch"
+    Invoke-Step 'Publish (NativeAOT)' { dotnet publish src\Tandem.App -c Release -r "win-$Arch" -o $out -nologo }
+    & powershell -NoProfile -ExecutionPolicy Bypass -File installer\build-installer.ps1 -PublishDir $out -Arch $Arch
+    if ($LASTEXITCODE -ne 0) { throw "Packaging failed" }
+    return
 }
 
 if ($Publish -or $Smoke) {
