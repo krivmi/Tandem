@@ -209,7 +209,8 @@ public sealed partial class FileListView
         return ItemAt(position) is { IsDirectory: true } folder ? folder : null;
     }
 
-    private static async Task<IReadOnlyList<string>?> ReadPathsAsync(DataPackageView view)
+    /// <summary>The paths in a drag from Tandem, Explorer or any app (null if none).</summary>
+    internal static async Task<IReadOnlyList<string>?> ReadPathsAsync(DataPackageView view)
     {
         try
         {

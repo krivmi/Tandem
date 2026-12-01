@@ -56,6 +56,7 @@ public sealed partial class MainWindow : Window
         BuildSidebar();
         DriveService.Instance.DrivesChanged += RebuildDriveItems;
         InitializeSidebarExtras();
+        InitializeSidebarDrop();
 
         RegisterShortcuts();
         PaneDivider.Dragged += OnPaneDividerDragged;

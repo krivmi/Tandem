@@ -627,6 +627,58 @@ try {
         Check 'the pins are saved' ($saved -and $saved -notmatch 'alpha' -and $saved -match 'Downloads') $saved
     }
 
+    # Drag the folder onto the sidebar's "Pinned" header: it gets pinned. Then unpin it again.
+    $header = FindByName 'Pinned'
+    $row = (RowsOf (ListOf 0) | Where-Object { $_.Current.Name -eq 'alpha' }).Current.BoundingRectangle
+    if ($header -and $row) {
+        $h = $header.Current.BoundingRectangle
+        EnsureForeground
+        [Fg]::Drag([int]($row.Left + 60), [int]($row.Top + $row.Height / 2), [int]($h.Left + 40), [int]($h.Top + $h.Height / 2))
+        $ok = WaitFor { (NamedListItems 'alpha').Count -eq 2 } 4000
+        Check 'dragging a folder onto "Pinned" pins it' $ok "items named alpha: $((NamedListItems 'alpha').Count)"
+        if ($ok) {
+            $listLeft = (ListOf 0).Current.BoundingRectangle.Left
+            $pinned = (NamedListItems 'alpha' | Where-Object { $_.Current.BoundingRectangle.Left -lt $listLeft }).Current.BoundingRectangle
+            Start-Sleep -Milliseconds 300
+            EnsureForeground
+            [Fg]::RightClick([int]($pinned.Left + 40), [int]($pinned.Top + $pinned.Height / 2))
+            if (ChooseMenuItem 'Unpin from sidebar') { WaitFor { (NamedListItems 'alpha').Count -eq 1 } | Out-Null }
+        }
+    }
+    else { Check 'dragging a folder onto "Pinned" pins it' $false "header found: $($null -ne $header)" }
+
+    # Drop a file onto a pinned folder in the sidebar: it moves there (same drive). Only the
+    # test's own folders are involved; the file is put back afterwards.
+    $header = FindByName 'Pinned'
+    $row = (RowsOf (ListOf 0) | Where-Object { $_.Current.Name -eq 'beta' }).Current.BoundingRectangle
+    if ($header -and $row) {
+        $h = $header.Current.BoundingRectangle
+        EnsureForeground
+        [Fg]::Drag([int]($row.Left + 60), [int]($row.Top + $row.Height / 2), [int]($h.Left + 40), [int]($h.Top + $h.Height / 2))
+        WaitFor { (NamedListItems 'beta').Count -eq 2 } 4000 | Out-Null
+        $listLeft = (ListOf 0).Current.BoundingRectangle.Left
+        $pinnedBeta = NamedListItems 'beta' | Where-Object { $_.Current.BoundingRectangle.Left -lt $listLeft } | Select-Object -First 1
+        $file = (RowsOf (ListOf 0) | Where-Object { $_.Current.Name -eq (Shown 'file2.txt') }).Current.BoundingRectangle
+        if ($pinnedBeta -and $file) {
+            $b = $pinnedBeta.Current.BoundingRectangle
+            Start-Sleep -Milliseconds 300
+            EnsureForeground
+            [Fg]::Drag([int]($file.Left + 60), [int]($file.Top + $file.Height / 2), [int]($b.Left + 50), [int]($b.Top + $b.Height / 2))
+            $ok = WaitFor { Test-Path "$fixture\beta\file2.txt" } 6000
+            Check 'dropping a file on a sidebar folder moves it there' $ok
+            if ($ok) {
+                Move-Item "$fixture\beta\file2.txt" "$fixture\file2.txt"
+                WaitFor { (ListNames) -contains (Shown 'file2.txt') } 4000 | Out-Null
+            }
+            $b = (NamedListItems 'beta' | Where-Object { $_.Current.BoundingRectangle.Left -lt $listLeft } | Select-Object -First 1).Current.BoundingRectangle
+            Start-Sleep -Milliseconds 300
+            EnsureForeground
+            [Fg]::RightClick([int]($b.Left + 40), [int]($b.Top + $b.Height / 2))
+            if (ChooseMenuItem 'Unpin from sidebar') { WaitFor { (NamedListItems 'beta').Count -eq 1 } | Out-Null }
+        }
+        else { Check 'dropping a file on a sidebar folder moves it there' $false 'beta was not pinned' }
+    }
+
     # The toolbar's PowerShell button starts PowerShell (a child of Tandem), which we close again.
     Invoke-Named 'Open PowerShell here'
     $shell = $null

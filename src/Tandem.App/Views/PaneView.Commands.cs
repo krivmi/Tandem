@@ -168,6 +168,9 @@ public sealed partial class PaneView
     /// <summary>Shows a short informational message above the file list.</summary>
     public void ShowInfo(string title, string message) => ShowMessage(InfoBarSeverity.Informational, title, message);
 
+    /// <summary>Copies or moves into any folder, reporting problems in this tab (drops on the sidebar).</summary>
+    public Task TransferToAsync(IReadOnlyList<string> paths, string target, bool move) => TransferAsync(paths, target, move);
+
     /// <summary>Copies or moves into this tab's folder (F5/F6 from the other pane).</summary>
     public Task TransferIntoAsync(IReadOnlyList<string> paths, bool move) => TransferAsync(paths, Location, move);
 
