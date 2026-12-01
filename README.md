@@ -79,6 +79,7 @@ Recycle Bin.
 | OneDrive | Each signed-in OneDrive (and synced SharePoint library) is listed under **Drives** in the sidebar, after the drives, together with other synced folders (Synology Drive, Dropbox, ...). In synced folders a **Status** column shows each item's state, as in Explorer: available when online (cloud), available on this device (check), always available (filled check), sync pending, sync problem. Sort by it from the column header or View → Sort by |
 | Drives | USB drives appear and disappear by themselves. Right-click a drive for Windows' menu (Eject, Disconnect, Format, Properties). **Connect / Disconnect network drives** in Settings |
 | Settings | The gear in the title bar (Ctrl+,): network drives, version and data folder. Esc or Back closes it |
+| Type to jump | Type a letter in a folder to select the next item starting with it (press it again for the next one); type quickly to match more letters ("rep" → Report.docx) |
 | Cut | Cut files (Ctrl+X, the menu, or Cut in Explorer) show faded icons until they are pasted or the clipboard changes |
 | Shortcuts | A shortcut (.lnk) to a folder opens the folder in Tandem |
 

@@ -12,21 +12,40 @@ namespace Tandem.Shell.Icons;
 public static unsafe class Thumbnails
 {
     private const uint SIIGBF_RESIZETOFIT = 0x0;
+    private const uint SIIGBF_ICONONLY = 0x4;
 
-    public static IconPixels? Get(string path, int sizePixels)
+    public static IconPixels? Get(string path, int sizePixels) => Get(path, sizePixels, SIIGBF_RESIZETOFIT);
+
+    /// <summary>The item's icon (never a content thumbnail), at any size: drives, folders with custom icons, ...</summary>
+    public static IconPixels? GetIcon(string path, int sizePixels) => Get(path, sizePixels, SIIGBF_ICONONLY);
+
+    private static IconPixels? Get(string path, int sizePixels, uint flags)
     {
         IShellItemImageFactory factory;
         try
         {
             factory = ShellCom.CreateImageFactory(path);
         }
-        catch
+        catch (Exception ex)
         {
+            Tandem.Core.Diagnostics.Log.Debug($"No image factory for {path}: {ex.Message}");
             return null; // file vanished or isn't reachable
         }
 
-        if (factory.GetImage(new NativeSize(sizePixels, sizePixels), SIIGBF_RESIZETOFIT, out var hbitmap) < 0 || hbitmap == 0)
+        // E_PENDING: Windows is still extracting the image into its cache (common for the first
+        // request of a drive or custom folder icon); it is ready a moment later.
+        const int E_PENDING = unchecked((int)0x8000000A);
+        var hr = factory.GetImage(new NativeSize(sizePixels, sizePixels), flags, out var hbitmap);
+        for (var attempt = 0; hr == E_PENDING && attempt < 10; attempt++)
+        {
+            Thread.Sleep(50);
+            hr = factory.GetImage(new NativeSize(sizePixels, sizePixels), flags, out hbitmap);
+        }
+        if (hr < 0 || hbitmap == 0)
+        {
+            Tandem.Core.Diagnostics.Log.Debug($"No image for {path} (flags {flags}): 0x{hr:X8}");
             return null;
+        }
 
         var bitmap = new HBITMAP(hbitmap);
         try

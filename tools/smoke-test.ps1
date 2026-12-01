@@ -381,6 +381,27 @@ try {
     Check 'dragging a column edge resizes the visible rows' $ok "date column moved $((DateColumnLeft) - $before) px"
     Check 'dragging a column edge does not sort' ((ListNames)[0] -eq 'alpha') "first row: $((ListNames)[0])"
 
+    Write-Host "`nType to jump"
+    function SelectedNames {
+        @(ListItems | Where-Object { $_.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } |
+            ForEach-Object { $_.Current.Name })
+    }
+    $row = SelectRow (ListOf 0) 'alpha'
+    EnsureForeground $row
+    [Fg]::Text('b')
+    $ok = WaitFor { ((SelectedNames) -join '|') -eq 'beta' } 2000
+    Check "typing 'b' selects the first item starting with b" $ok "selected: $((SelectedNames) -join ', ')"
+    [Fg]::Text('b')
+    $ok = WaitFor { ((SelectedNames) -join '|') -eq (Shown 'big.txt') } 2000
+    Check "typing 'b' again moves to the next one" $ok "selected: $((SelectedNames) -join ', ')"
+    Start-Sleep -Milliseconds 1300   # a pause starts a new search
+    [Fg]::Text('fi')
+    $ok = WaitFor { ((SelectedNames) -join '|') -eq (Shown 'file2.txt') } 2000
+    Check "typing 'fi' quickly selects file2" $ok "selected: $((SelectedNames) -join ', ')"
+    [Fg]::Key(0x28, $false)          # Down continues from the jumped-to item
+    $ok = WaitFor { ((SelectedNames) -join '|') -eq (Shown 'file10.txt') } 2000
+    Check 'arrow keys continue from there' $ok "selected: $((SelectedNames) -join ', ')"
+
     Write-Host "`nLive updates"
     [IO.File]::WriteAllText("$fixture\created-later.txt", 'x')
     $ok = WaitFor { (ListNames) -contains (Shown 'created-later.txt') } 3000

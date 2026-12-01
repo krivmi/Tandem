@@ -95,7 +95,7 @@ public sealed class IconCache
         }
     }
 
-    private static WriteableBitmap ToBitmap(IconPixels pixels)
+    internal static WriteableBitmap ToBitmap(IconPixels pixels)
     {
         var bitmap = new WriteableBitmap(pixels.Width, pixels.Height);
         using (var stream = bitmap.PixelBuffer.AsStream())

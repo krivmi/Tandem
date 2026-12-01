@@ -52,6 +52,7 @@ public sealed partial class FileListView : UserControl
         InitializeMarquee();
         SizeChanged += (_, e) => UpdateResponsiveColumns(e.NewSize.Width);
         Loaded += (_, _) => CutFiles.Changed += UpdateCutItems;
+        List.CharacterReceived += OnCharacterReceived;
         Unloaded += (_, _) => CutFiles.Changed -= UpdateCutItems;
         // Middle-click a folder: open it in a new tab. Rows handle pointer presses themselves,
         // so listen to handled events too.
@@ -308,6 +309,37 @@ public sealed partial class FileListView : UserControl
     {
         if ((e.OriginalSource as FrameworkElement)?.DataContext is FileItem item)
             ItemsInvoked?.Invoke(new[] { item });
+    }
+
+    private readonly TypeAhead _typeAhead = new();
+
+    /// <summary>Typing letters jumps to the item whose name starts with them, like Explorer.</summary>
+    private void OnCharacterReceived(UIElement sender, CharacterReceivedRoutedEventArgs e)
+    {
+        var c = e.Character;
+        if (_bound is not { Count: > 0 } items || char.IsControl(c) || IsDown(VirtualKey.Control) || IsDown(VirtualKey.Menu))
+            return;
+        var now = Environment.TickCount64;
+        if (c == ' ' && !_typeAhead.IsActive(now)) return; // a lone space keeps its usual meaning
+
+        e.Handled = true;
+        var current = FocusManager.GetFocusedElement(XamlRoot) is DependencyObject focused && List.IndexFromContainer(focused) is >= 0 and var i
+            ? i
+            : List.SelectedIndex;
+        var index = _typeAhead.Type(c, now, items.Count, n => items[n].DisplayName, current);
+        if (index < 0) return;
+
+        var item = items[index];
+        List.SelectedItems.Clear();
+        List.SelectedItems.Add(item);
+        List.ScrollIntoView(item);
+        // Move keyboard focus too, so arrow keys continue from here. WinUI settles focus after
+        // the key event, so do it a moment later.
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            List.UpdateLayout();
+            (List.ContainerFromItem(item) as Control)?.Focus(FocusState.Keyboard);
+        });
     }
 
     private void OnListKeyDown(object sender, KeyRoutedEventArgs e)

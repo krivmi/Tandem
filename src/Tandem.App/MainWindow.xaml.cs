@@ -205,6 +205,13 @@ public sealed partial class MainWindow : Window
         DriveService.Instance.Refresh(); // after Eject / Disconnect
     }
 
+    /// <summary>Swaps the glyph for Windows' own icon once it's loaded (drives, OneDrive, Synology Drive, ...).</summary>
+    private static async void UseShellIcon(NavigationViewItem item, string path)
+    {
+        if (await LocationIcons.GetAsync(path) is { } source)
+            item.Icon = new ImageIcon { Source = source, Width = 16, Height = 16 };
+    }
+
     private NavigationViewItem AddLocationItem(IList<object> target, string name, string location, string glyph)
     {
         var item = CreateLocationItem(name, location, glyph);
@@ -230,6 +237,7 @@ public sealed partial class MainWindow : Window
     {
         foreach (var old in _driveItems)
         {
+            if (old.Tag is string oldPath && oldPath.Length <= 3) LocationIcons.Forget(oldPath);
             Sidebar.MenuItems.Remove(old);
             _locationItems.Remove(old);
         }
@@ -238,6 +246,7 @@ public sealed partial class MainWindow : Window
         foreach (var drive in DriveService.Instance.Drives)
         {
             var item = AddLocationItem(Sidebar.MenuItems, drive.Name, drive.Root, drive.Glyph);
+            UseShellIcon(item, drive.Root);
             _driveItems.Add(item);
             drive.PropertyChanged += (_, _) =>
             {
@@ -249,7 +258,11 @@ public sealed partial class MainWindow : Window
 
         // OneDrive, Synology Drive and other synced folders belong with the drives.
         foreach (var cloud in Tandem.Shell.Files.CloudFolders.All())
-            _driveItems.Add(AddLocationItem(Sidebar.MenuItems, cloud.Name, cloud.Path, cloud.IsLibrary ? "\uE8F1" : "\uE753"));
+        {
+            var item = AddLocationItem(Sidebar.MenuItems, cloud.Name, cloud.Path, cloud.IsLibrary ? "\uE8F1" : "\uE753");
+            UseShellIcon(item, cloud.Path);
+            _driveItems.Add(item);
+        }
         SyncSidebarSelection();
     }
 
