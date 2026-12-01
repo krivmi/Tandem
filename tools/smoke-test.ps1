@@ -242,6 +242,7 @@ public static class Fg {
 
   /// <summary>Alt+Enter.</summary>
   public static void AltEnter() { Send(K(0x12, 0, 0), K(0x0D, 0, 0), K(0x0D, 0, 2), K(0x12, 0, 2)); }
+  public static void Alt(ushort vk) { Send(K(0x12, 0, 0), K(vk, 0, 0), K(vk, 0, 2), K(0x12, 0, 2)); }
 
   public static void Click(int x, int y) {
     Send(M(x, y, 0)); System.Threading.Thread.Sleep(80);
@@ -448,6 +449,20 @@ try {
     [Fg]::Key(0x1B, $false)
     $ok = WaitFor { $null -eq (FindByName 'Filter this folder') } 3000
     Check 'Esc closes them' $ok
+
+    Write-Host "`nPreview pane"
+    $row = SelectRow (ListOf 0) (Shown 'file2.txt')
+    EnsureForeground $row
+    [Fg]::Alt(0x50)   # Alt+P
+    $ok = WaitFor { $null -ne (FindByName 'Preview text' $CT::Edit) } 4000
+    Check 'Alt+P opens the preview pane and shows a text file' $ok
+    $row = SelectRow (ListOf 0) 'alpha'
+    $ok = WaitFor { (FindById 'NameText').Current.Name -eq 'alpha' } 4000
+    Check 'selecting a folder previews the folder' ($ok -and $null -eq (FindByName 'Preview text' $CT::Edit)) "previewing: $((FindById 'NameText').Current.Name)"
+    EnsureForeground $row
+    [Fg]::Alt(0x50)
+    $ok = WaitFor { $null -eq (FindById 'NameText') } 3000
+    Check 'Alt+P closes it again' $ok
 
     Write-Host "`nLive updates"
     [IO.File]::WriteAllText("$fixture\created-later.txt", 'x')

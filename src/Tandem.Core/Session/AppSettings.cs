@@ -50,6 +50,11 @@ public sealed class AppSettings
 
     public StartupMode Startup { get; set; }
 
+    /// <summary>The preview pane (Alt+P) is open, and how wide it is.</summary>
+    public bool PreviewPane { get; set; }
+
+    public double PreviewWidth { get; set; } = 360;
+
     /// <summary>Ask before moving files to the Recycle Bin (Explorer stopped asking by default).</summary>
     public bool ConfirmRecycle { get; set; }
 
@@ -61,6 +66,7 @@ public sealed class AppSettings
     public AppSettings Sanitize()
     {
         SidebarWidth = double.IsFinite(SidebarWidth) ? Math.Clamp(SidebarWidth, MinSidebarWidth, MaxSidebarWidth) : DefaultSidebarWidth;
+        PreviewWidth = double.IsFinite(PreviewWidth) ? Math.Clamp(PreviewWidth, 200, 1200) : 360;
         DriveOrder = (DriveOrder ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Select(Key).Distinct().ToList();
         CustomNames = (CustomNames ?? []).Where(p => !string.IsNullOrWhiteSpace(p.Key) && !string.IsNullOrWhiteSpace(p.Value))
             .GroupBy(p => Key(p.Key)).ToDictionary(g => g.Key, g => g.Last().Value.Trim());

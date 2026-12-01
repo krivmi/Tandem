@@ -70,6 +70,7 @@ public sealed partial class PaneView : UserControl
 
         InitializeCommands();
         InitializeFilter();
+        InitializePreview();
         ShowHome();
         UpdateChrome();
     }
@@ -112,6 +113,7 @@ public sealed partial class PaneView : UserControl
     {
         _loadCts?.Cancel();
         StopWatching();
+        Preview.Close();
     }
 
     public async Task GoBackAsync()
@@ -307,6 +309,7 @@ public sealed partial class PaneView : UserControl
         ClearExpectations();
         StopWatching();
         _contents = null;
+        ApplyPreview();
         ErrorBar.IsOpen = false;
         Files.Visibility = Visibility.Collapsed;
         HomePage.Visibility = Visibility.Visible;
@@ -326,6 +329,8 @@ public sealed partial class PaneView : UserControl
         Files.Visibility = Visibility.Visible;
         Files.SetViewMode(FolderViews.For(contents.Path).View);
         Files.Show(contents);
+        ApplyPreview();
+        UpdatePreview();
         var sameFolder = previous is not null && Tandem.Core.Navigation.Locations.AreSame(previous, contents.Path);
         if (!sameFolder) ClearExpectations();
         if (select is { Count: > 0 }) Files.Select(select);

@@ -106,6 +106,14 @@ public sealed partial class MainWindow
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
         };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary ? box.Text : null;
+        Views.PreviewView.SetSuppressed(true); // preview handler windows would cover the dialog
+        try
+        {
+            return await dialog.ShowAsync() == ContentDialogResult.Primary ? box.Text : null;
+        }
+        finally
+        {
+            Views.PreviewView.SetSuppressed(Settings.Visibility == Visibility.Visible);
+        }
     }
 }

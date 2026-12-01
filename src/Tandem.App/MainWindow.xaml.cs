@@ -100,6 +100,7 @@ public sealed partial class MainWindow : Window
     {
         Settings.Visibility = Visibility.Visible;
         SettingsButton.IsChecked = true;
+        Views.PreviewView.SetSuppressed(true); // preview handler windows would cover the page
         DispatcherQueue.TryEnqueue(Settings.FocusPage);
     }
 
@@ -108,6 +109,7 @@ public sealed partial class MainWindow : Window
         if (Settings.Visibility != Visibility.Visible) return;
         Settings.Visibility = Visibility.Collapsed;
         SettingsButton.IsChecked = false;
+        Views.PreviewView.SetSuppressed(false);
         DispatcherQueue.TryEnqueue(() => ActiveView.FocusContent());
     }
 

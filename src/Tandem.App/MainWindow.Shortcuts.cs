@@ -97,11 +97,13 @@ public sealed partial class MainWindow
                 DefaultButton = ContentDialogButton.Close,
             };
             dialog.Resources["ContentDialogMaxWidth"] = 900.0;
+            Views.PreviewView.SetSuppressed(true);
             await dialog.ShowAsync();
         }
         finally
         {
             _dialogOpen = false;
+            Views.PreviewView.SetSuppressed(Settings.Visibility == Visibility.Visible);
         }
     }
 }
