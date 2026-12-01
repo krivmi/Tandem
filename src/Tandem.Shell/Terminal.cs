@@ -8,9 +8,11 @@ namespace Tandem.Shell;
 public static class Terminal
 {
     /// <summary>Returns an error message to show, or null on success.</summary>
-    public static string? OpenPowerShell(string folder)
+    public static string? OpenPowerShell(string folder, Tandem.Core.Session.ShellChoice choice = Tandem.Core.Session.ShellChoice.Automatic)
     {
-        var exe = FindPwsh() ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
+        var windowsPowerShell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
+        // PowerShell 7 chosen but not installed: Windows PowerShell rather than nothing.
+        var exe = choice == Tandem.Core.Session.ShellChoice.WindowsPowerShell ? windowsPowerShell : FindPwsh() ?? windowsPowerShell;
         try
         {
             // A console app started through ShellExecute gets its own window (or a Windows Terminal
@@ -30,6 +32,8 @@ public static class Terminal
             return $"Couldn't open PowerShell: {ex.Message}";
         }
     }
+
+    public static bool IsPowerShell7Installed => FindPwsh() is not null;
 
     private static string? FindPwsh()
     {

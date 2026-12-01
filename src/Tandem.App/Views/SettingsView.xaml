@@ -5,7 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <UserControl.Resources>
-        <!-- One settings row: icon, title + description, and the controls on the right. -->
+        <!-- One settings row: icon, title + description, and the control on the right. -->
         <Style x:Key="SettingsCardStyle" TargetType="Grid">
             <Setter Property="Padding" Value="16,14" />
             <Setter Property="ColumnSpacing" Value="16" />
@@ -13,6 +13,13 @@
             <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="8" />
+        </Style>
+        <Style x:Key="SectionStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+            <Setter Property="Margin" Value="0,20,0,6" />
+        </Style>
+        <Style x:Key="DescriptionStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
         </Style>
     </UserControl.Resources>
 
@@ -30,9 +37,88 @@
             <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center" />
         </StackPanel>
 
-        <ScrollViewer Grid.Row="1" Padding="56,4,32,24">
-            <StackPanel Spacing="4" MaxWidth="860" HorizontalAlignment="Left">
-                <TextBlock Text="Drives" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,8,0,6" />
+        <ScrollViewer Grid.Row="1" Padding="56,0,32,24">
+            <StackPanel Spacing="4" MaxWidth="860" HorizontalAlignment="Stretch">
+                <!-- Files and folders -->
+                <TextBlock Text="Files and folders" Style="{StaticResource SectionStyle}" Margin="0,4,0,6" />
+                <Grid Style="{StaticResource SettingsCardStyle}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE7B3;" FontSize="20" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Hidden items" />
+                        <TextBlock Text="Files and folders marked as hidden. Also in the View menu." Style="{StaticResource DescriptionStyle}" />
+                    </StackPanel>
+                    <ComboBox x:Name="HiddenBox" Grid.Column="2" MinWidth="220" VerticalAlignment="Center"
+                              SelectionChanged="OnSettingChanged" AutomationProperties.Name="Hidden items" />
+                </Grid>
+                <Grid Style="{StaticResource SettingsCardStyle}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE8AC;" FontSize="20" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="File name extensions" />
+                        <TextBlock Text="Endings like .txt and .jpg for file types Windows knows." Style="{StaticResource DescriptionStyle}" />
+                    </StackPanel>
+                    <ComboBox x:Name="ExtensionsBox" Grid.Column="2" MinWidth="220" VerticalAlignment="Center"
+                              SelectionChanged="OnSettingChanged" AutomationProperties.Name="File name extensions" />
+                </Grid>
+                <Grid Style="{StaticResource SettingsCardStyle}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE74D;" FontSize="20" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Ask before moving to the Recycle Bin" />
+                        <TextBlock Text="Delete always asks when there is no Recycle Bin, and Shift+Delete always asks." Style="{StaticResource DescriptionStyle}" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="ConfirmRecycleSwitch" Grid.Column="2" VerticalAlignment="Center" MinWidth="0"
+                                  Toggled="OnSettingChanged" AutomationProperties.Name="Ask before moving to the Recycle Bin" />
+                </Grid>
+
+                <!-- Startup and terminal -->
+                <TextBlock Text="Startup" Style="{StaticResource SectionStyle}" />
+                <Grid Style="{StaticResource SettingsCardStyle}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE7E8;" FontSize="20" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="When Tandem starts" />
+                        <TextBlock Text="Takes effect the next time you open Tandem." Style="{StaticResource DescriptionStyle}" />
+                    </StackPanel>
+                    <ComboBox x:Name="StartupBox" Grid.Column="2" MinWidth="220" VerticalAlignment="Center"
+                              SelectionChanged="OnSettingChanged" AutomationProperties.Name="When Tandem starts" />
+                </Grid>
+
+                <TextBlock Text="Terminal" Style="{StaticResource SectionStyle}" />
+                <Grid Style="{StaticResource SettingsCardStyle}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE756;" FontSize="20" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Open PowerShell here" />
+                        <TextBlock x:Name="ShellDescription" Style="{StaticResource DescriptionStyle}" />
+                    </StackPanel>
+                    <ComboBox x:Name="ShellBox" Grid.Column="2" MinWidth="220" VerticalAlignment="Center"
+                              SelectionChanged="OnSettingChanged" AutomationProperties.Name="Open PowerShell here" />
+                </Grid>
+
+                <!-- Drives -->
+                <TextBlock Text="Drives" Style="{StaticResource SectionStyle}" />
                 <Grid Style="{StaticResource SettingsCardStyle}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -42,17 +128,48 @@
                     <FontIcon Glyph="&#xE8CE;" FontSize="20" VerticalAlignment="Center" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="Network drives" />
-                        <TextBlock Text="Give a shared folder (\\server\share) a drive letter, or remove one."
-                                   Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="Give a shared folder (\\server\share) a drive letter, or remove one." Style="{StaticResource DescriptionStyle}" />
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <Button Content="Connect…" Click="OnConnectClick" AutomationProperties.Name="Connect network drive" />
                         <Button Content="Disconnect…" Click="OnDisconnectClick" AutomationProperties.Name="Disconnect network drive" />
                     </StackPanel>
                 </Grid>
+                <Grid Style="{StaticResource SettingsCardStyle}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE8AB;" FontSize="20" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Sidebar order and names" />
+                        <TextBlock Text="Right-click a drive or pinned folder to move or rename it. This puts drives back in their original order and names."
+                                   Style="{StaticResource DescriptionStyle}" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Content="Reset" Click="OnResetSidebarClick" VerticalAlignment="Center"
+                            AutomationProperties.Name="Reset drive order and names" />
+                </Grid>
 
-                <TextBlock Text="About" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,20,0,6" />
+                <!-- Keyboard -->
+                <TextBlock Text="Keyboard" Style="{StaticResource SectionStyle}" />
+                <Grid Style="{StaticResource SettingsCardStyle}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE765;" FontSize="20" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Keyboard shortcuts" />
+                        <TextBlock Text="Every shortcut on one page. Press F1 anywhere." Style="{StaticResource DescriptionStyle}" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Content="Show" Click="OnShortcutsClick" VerticalAlignment="Center"
+                            AutomationProperties.Name="Show keyboard shortcuts" />
+                </Grid>
+
+                <!-- About -->
+                <TextBlock Text="About" Style="{StaticResource SectionStyle}" />
                 <Grid Style="{StaticResource SettingsCardStyle}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -61,9 +178,7 @@
                     <Image Source="ms-appx:///Assets/Tandem-32.png" Width="20" Height="20" VerticalAlignment="Center" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock x:Name="VersionText" />
-                        <TextBlock Text="A fast, dual-pane file manager for Windows."
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="A fast, dual-pane file manager for Windows." Style="{StaticResource DescriptionStyle}" />
                     </StackPanel>
                 </Grid>
                 <Grid Style="{StaticResource SettingsCardStyle}">
@@ -75,8 +190,7 @@
                     <FontIcon Glyph="&#xE8B7;" FontSize="20" VerticalAlignment="Center" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="Tandem's data folder" />
-                        <TextBlock x:Name="DataFolderText" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock x:Name="DataFolderText" Style="{StaticResource DescriptionStyle}" />
                     </StackPanel>
                     <Button Grid.Column="2" Content="Open" Click="OnOpenDataFolderClick" VerticalAlignment="Center"
                             AutomationProperties.Name="Open data folder" />

@@ -229,6 +229,9 @@ public sealed partial class MainWindow
         Add(VirtualKey.L, VirtualKeyModifiers.Control, () => ActiveView.EditAddress());
         Add(VirtualKey.D, VirtualKeyModifiers.Menu, () => ActiveView.EditAddress());
         Add(VirtualKey.F, VirtualKeyModifiers.Control, () => ActiveView.ShowFilter());
+        Add(VirtualKey.F4, VirtualKeyModifiers.None, () => ActiveView.EditAddress());
+        Add(VirtualKey.E, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, () => ActiveView.OpenInExplorer());
+        Add(VirtualKey.F1, VirtualKeyModifiers.None, ShowShortcuts);
 
         void Add(VirtualKey key, VirtualKeyModifiers modifiers, Action action)
         {

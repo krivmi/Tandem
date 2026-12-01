@@ -47,6 +47,13 @@ public sealed partial class MainWindow
         var state = SessionStore.Load(AppPaths.SessionFile);
         _sessionWasFresh = state is null;
         state ??= new SessionState().Sanitize();
+        if (Services.AppSettingsService.Current.Startup == StartupMode.Home)
+        {
+            // Settings: start on Home. Keep the window where it was, but not the tabs.
+            state.Panes = [new PaneSession()];
+            state.DualPane = false;
+            state.ActivePane = 0;
+        }
 
         _leftFraction = state.LeftPaneFraction;
         foreach (var pane in state.Panes) AddPane(pane);

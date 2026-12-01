@@ -18,6 +18,25 @@ public sealed partial class MainWindow
         SidebarSplitter.DoubleTapped += (_, _) => SetSidebarWidth(AppSettings.DefaultSidebarWidth, save: true);
         SetSidebarWidth(AppSettingsService.Current.SidebarWidth, save: false);
         AppSettingsService.Store.Changed += RebuildDriveItems; // order and names
+        AppSettingsService.Store.Changed += RefreshIfListingChanged;
+        _listing = (AppSettingsService.ShowHidden, AppSettingsService.HideKnownExtensions);
+    }
+
+    private (bool ShowHidden, bool HideExtensions) _listing;
+
+    /// <summary>Hidden items or extensions were switched: show every open folder again.</summary>
+    private void RefreshIfListingChanged()
+    {
+        var listing = (AppSettingsService.ShowHidden, AppSettingsService.HideKnownExtensions);
+        if (listing == _listing) return;
+        _listing = listing;
+        foreach (var pane in _panes)
+        {
+            foreach (var view in pane.LoadedViews)
+            {
+                if (!view.IsHome) _ = view.RefreshAsync();
+            }
+        }
     }
 
     private void OnSidebarSplitterDragged(double delta) => SetSidebarWidth(Sidebar.OpenPaneLength + delta, save: true);

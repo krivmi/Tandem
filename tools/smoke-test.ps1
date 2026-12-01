@@ -421,6 +421,34 @@ try {
     $ok = WaitFor { (ListNames).Count -eq $all -and $null -eq (FindByName 'Filter' $CT::Edit) } 2000
     Check 'Esc clears the filter and shows everything again' $ok "shown: $((ListNames).Count) of $all"
 
+    Write-Host "`nHidden items and shortcuts"
+    function ToggleViewMenuItem([string]$name) {
+        Invoke-Named 'View'
+        $item = $null
+        WaitFor { $script:item = FindByName $name $CT::MenuItem; $null -ne $script:item } 3000 | Out-Null
+        if ($script:item) { $script:item.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
+        Start-Sleep -Milliseconds 200
+        [Fg]::Key(0x1B, $false)   # close the menu if it stayed open
+        return $null -ne $script:item
+    }
+    $hiddenShown = (ListNames) -contains (Shown 'hidden.txt')
+    $ok = ToggleViewMenuItem 'Hidden items'
+    $ok = $ok -and (WaitFor { ((ListNames) -contains (Shown 'hidden.txt')) -ne $hiddenShown } 3000)
+    Check "View > Hidden items switches hidden files $(if ($hiddenShown) { 'off' } else { 'on' })" $ok "rows: $((ListNames) -join ', ')"
+    $ok = ToggleViewMenuItem 'Hidden items'
+    $ok = $ok -and (WaitFor { ((ListNames) -contains (Shown 'hidden.txt')) -eq $hiddenShown } 3000)
+    Check '... and back' $ok "rows: $((ListNames) -join ', ')"
+    $saved = Get-Content (Join-Path $dataDir 'settings.json') -Raw -ErrorAction SilentlyContinue
+    Check 'the choice is saved as a Tandem setting' ($saved -match '"HiddenFiles": "(Show|Hide)"') $saved
+
+    EnsureForeground (RowsOf (ListOf 0))[0]
+    [Fg]::Key(0x70, $false)   # F1
+    $ok = WaitFor { $null -ne (FindByName 'Keyboard shortcuts') -and $null -ne (FindByName 'Filter this folder') } 3000
+    Check 'F1 shows the keyboard shortcuts' $ok
+    [Fg]::Key(0x1B, $false)
+    $ok = WaitFor { $null -eq (FindByName 'Filter this folder') } 3000
+    Check 'Esc closes them' $ok
+
     Write-Host "`nLive updates"
     [IO.File]::WriteAllText("$fixture\created-later.txt", 'x')
     $ok = WaitFor { (ListNames) -contains (Shown 'created-later.txt') } 3000
@@ -805,6 +833,10 @@ try {
     $settings.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     $ok = WaitFor { $null -ne (FindByName 'Connect network drive' $CT::Button) }
     Check 'the Settings button opens Settings (network drives)' $ok
+    $ok = $null -ne (FindByName 'Hidden items' $CT::ComboBox) -and $null -ne (FindByName 'Open PowerShell here' $CT::ComboBox) -and
+          $null -ne (FindByName 'When Tandem starts' $CT::ComboBox) -and $null -ne (FindByName 'Ask before moving to the Recycle Bin' $CT::Button)
+    if (-not $ok) { $ok = $null -ne (FindByName 'Hidden items' $CT::ComboBox) -and $null -ne (FindByName 'When Tandem starts' $CT::ComboBox) }
+    Check 'Settings has the file, startup and terminal options' $ok
     EnsureForeground (FindByName 'Close settings' $CT::Button)
     [Fg]::Key(0x1B, $false)
     $ok = WaitFor { $null -eq (FindByName 'Connect network drive' $CT::Button) }

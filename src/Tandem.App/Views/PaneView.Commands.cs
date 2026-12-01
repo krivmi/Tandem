@@ -148,11 +148,20 @@ public sealed partial class PaneView
             ? new("Unpin from sidebar", () => Pins.Store.Unpin(folder))
             : new("Pin to sidebar", () => Pins.Store.Pin(folder, name));
 
+    /// <summary>Opens this folder in File Explorer, with the selected item selected there too (Ctrl+Shift+E).</summary>
+    public void OpenInExplorer()
+    {
+        var selected = IsHome ? null : Files.SelectedItems.FirstOrDefault()?.FullPath;
+        var folder = IsHome ? null : Location;
+        if (Tandem.Shell.ShellLauncher.OpenInExplorer(folder, selected) is { } error)
+            ShowMessage(InfoBarSeverity.Warning, "File Explorer", error);
+    }
+
     /// <summary>Opens PowerShell in this tab's folder (on Home: the user's profile folder).</summary>
     public void OpenPowerShell()
     {
         var folder = IsHome ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : Location;
-        if (Tandem.Shell.Terminal.OpenPowerShell(folder) is { } error)
+        if (Tandem.Shell.Terminal.OpenPowerShell(folder, AppSettingsService.Current.Shell) is { } error)
             ShowMessage(InfoBarSeverity.Warning, "PowerShell", error);
     }
 
@@ -184,7 +193,8 @@ public sealed partial class PaneView
     private async Task DeleteAsync(IReadOnlyList<FileItem> items, bool permanently)
     {
         var firstIndex = items.Select(i => _contents?.Items.IndexOf(i) ?? -1).Where(i => i >= 0).DefaultIfEmpty(0).Min();
-        var result = await FileOperations.DeleteAsync(items.Select(i => i.FullPath).ToArray(), permanently, Owner);
+        var result = await FileOperations.DeleteAsync(items.Select(i => i.FullPath).ToArray(), permanently, Owner,
+            confirmRecycle: AppSettingsService.Current.ConfirmRecycle);
         if (result.Succeeded)
         {
             // Keep the keyboard position: select whatever now sits where the first deleted item was.

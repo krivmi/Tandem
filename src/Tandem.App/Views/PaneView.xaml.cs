@@ -251,8 +251,8 @@ public sealed partial class PaneView : UserControl
             return null;
         }
 
-        var options = ReadOptions.FromExplorer();
-        var hideExtensions = ExplorerSettings.HideKnownExtensions;
+        var options = AppSettingsService.ReadOptions();
+        var hideExtensions = AppSettingsService.HideKnownExtensions;
         // Each folder remembers its own sort order (and view), like Explorer.
         var sort = FolderViews.For(target).Sort;
         ThumbnailCache.Instance.CancelPending();
@@ -364,7 +364,7 @@ public sealed partial class PaneView : UserControl
 
     private void StartWatching(FolderContents contents)
     {
-        var options = ReadOptions.FromExplorer();
+        var options = AppSettingsService.ReadOptions();
         _watcher = FolderWatcher.TryStart(contents.Path, changes => OnFolderChanged(contents, changes, options));
     }
 
@@ -503,6 +503,17 @@ public sealed partial class PaneView : UserControl
         descending.Click += (_, _) => ApplySort(_sort with { Descending = !_sort.Descending });
         sortMenu.Items.Add(descending);
         menu.Items.Add(sortMenu);
+
+        // Explorer's View > Show toggles; they become Tandem's own setting (see Settings).
+        menu.Items.Add(new MenuFlyoutSeparator());
+        var hidden = new ToggleMenuFlyoutItem { Text = "Hidden items", IsChecked = AppSettingsService.ShowHidden };
+        hidden.Click += (_, _) => AppSettingsService.Store.Update(s =>
+            s.HiddenFiles = hidden.IsChecked ? Tandem.Core.Session.ExplorerOverride.Show : Tandem.Core.Session.ExplorerOverride.Hide);
+        menu.Items.Add(hidden);
+        var extensions = new ToggleMenuFlyoutItem { Text = "File name extensions", IsChecked = !AppSettingsService.HideKnownExtensions };
+        extensions.Click += (_, _) => AppSettingsService.Store.Update(s =>
+            s.FileExtensions = extensions.IsChecked ? Tandem.Core.Session.ExplorerOverride.Show : Tandem.Core.Session.ExplorerOverride.Hide);
+        menu.Items.Add(extensions);
         return menu;
     }
 
@@ -628,7 +639,7 @@ public sealed partial class PaneView : UserControl
         var version = ++_suggestVersion;
         var text = sender.Text;
         var baseFolder = IsHome ? null : Location;
-        var options = ReadOptions.FromExplorer();
+        var options = AppSettingsService.ReadOptions();
         var suggestions = await Task.Run(() => SuggestFolders(text, baseFolder, options));
         if (version == _suggestVersion && AddressBox.Visibility == Visibility.Visible)
             sender.ItemsSource = suggestions;

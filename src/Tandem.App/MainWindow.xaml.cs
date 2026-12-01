@@ -40,6 +40,7 @@ public sealed partial class MainWindow : Window
         Shell.Interop.WindowHooks.ClipboardChanged += () => DispatcherQueue.TryEnqueue(CutFiles.Refresh);
         CutFiles.Refresh();
         Settings.CloseRequested += CloseSettings;
+        Settings.ShortcutsRequested += ShowShortcuts;
         Settings.OpenFolderRequested += folder =>
         {
             CloseSettings();

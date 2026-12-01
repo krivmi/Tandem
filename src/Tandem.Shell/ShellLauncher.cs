@@ -40,6 +40,27 @@ public static class ShellLauncher
         }
     });
 
+    /// <summary>
+    /// Opens File Explorer at a folder (or This PC for null), selecting <paramref name="select"/> if given.
+    /// Returns an error message, or null.
+    /// </summary>
+    public static string? OpenInExplorer(string? folder, string? select)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"));
+            if (select is not null) psi.Arguments = $"/select,\"{select}\"";
+            else if (folder is not null) psi.Arguments = $"\"{folder}\"";
+            Process.Start(psi)?.Dispose();
+            return null;
+        }
+        catch (Win32Exception ex)
+        {
+            Log.Warn($"Could not start File Explorer: {ex.Message}");
+            return $"Couldn't open File Explorer: {ex.Message}";
+        }
+    }
+
     private static void Start(string path, string? verb)
     {
         var psi = new ProcessStartInfo(path)

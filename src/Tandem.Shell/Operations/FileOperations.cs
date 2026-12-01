@@ -80,11 +80,12 @@ public static class FileOperations
     /// own confirmation. Where there is no Recycle Bin (some USB and network drives), Windows
     /// warns before deleting permanently instead of doing it silently.
     /// </summary>
-    public static Task<FileOperationResult> DeleteAsync(IReadOnlyList<string> paths, bool permanently, nint owner, bool silent = false)
+    public static Task<FileOperationResult> DeleteAsync(IReadOnlyList<string> paths, bool permanently, nint owner, bool silent = false, bool confirmRecycle = false)
     {
+        // confirmRecycle: Windows asks "Are you sure you want to move this to the Recycle Bin?".
         var flags = permanently
             ? FOF_NOCONFIRMMKDIR | FOFX_SHOWELEVATIONPROMPT
-            : BaseFlags | FOFX_RECYCLEONDELETE | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING;
+            : BaseFlags | FOFX_RECYCLEONDELETE | FOF_WANTNUKEWARNING | (confirmRecycle ? 0 : FOF_NOCONFIRMATION);
         return RunAsync(permanently ? "Delete permanently" : "Delete", owner, flags, silent, op =>
         {
             foreach (var path in paths) op.DeleteItem(ShellCom.CreateItem(path), 0);
