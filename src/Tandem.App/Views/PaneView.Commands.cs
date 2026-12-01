@@ -172,7 +172,7 @@ public sealed partial class PaneView
             if (items.Count > 0)
             {
                 Files.SelectOnly(new[] { items[Math.Min(index, items.Count - 1)].Name });
-                Files.FocusList();
+                if (HasFocusWithin()) Files.FocusList();
             }
         }
 
@@ -196,10 +196,26 @@ public sealed partial class PaneView
             _renameWhenPresent = null;
             BeginRename(item);
         }
-        else
+        else if (HasFocusWithin())
         {
             Files.FocusList();
         }
+    }
+
+    /// <summary>
+    /// Whether keyboard focus is in this tab. Results that appear later (a paste finishing, F5
+    /// into this pane, a drop) are selected here but must not pull focus away from the pane or
+    /// app part the user is working in now.
+    /// </summary>
+    private bool HasFocusWithin()
+    {
+        for (var node = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
+             node is not null;
+             node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node))
+        {
+            if (ReferenceEquals(node, this)) return true;
+        }
+        return false;
     }
 
     private void ClearExpectations()

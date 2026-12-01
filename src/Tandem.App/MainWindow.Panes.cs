@@ -63,7 +63,8 @@ public sealed partial class MainWindow
         {
             var pane = AddPane(new PaneSession { Tabs = [ActiveView.Location] });
             SetActivePane(pane);
-            pane.FocusContent();
+            // After the click (or key press) has been fully handled, or WinUI may keep focus where it was.
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, pane.FocusContent);
         }
         ScheduleSessionSave();
     }

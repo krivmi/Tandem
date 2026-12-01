@@ -210,8 +210,14 @@ public sealed partial class MainWindow : Window
     /// <summary>Keeps the dual-pane toggle clear of the minimize/maximize/close buttons at any DPI.</summary>
     private void UpdateCaptionButtonsInset()
     {
+        // While minimized Windows reports a meaningless inset (and the scale can be 0), which used
+        // to produce an invalid width and crash. Only apply sane values.
         var scale = Root.XamlRoot?.RasterizationScale ?? 1.0;
-        CaptionButtonsColumn.Width = new GridLength(AppWindow.TitleBar.RightInset / scale);
+        var inset = AppWindow.TitleBar.RightInset;
+        if (scale <= 0 || inset <= 0) return;
+        var width = inset / scale;
+        if (double.IsFinite(width) && width < 1000)
+            CaptionButtonsColumn.Width = new GridLength(width);
     }
 
     /// <summary>Logs the time from process start to the first rendered frame.</summary>

@@ -50,6 +50,7 @@ Recycle Bin.
 | Back / Forward / Up | Toolbar, Alt+Left / Alt+Right / Alt+Up, mouse side buttons, Backspace (up) |
 | Refresh | Ctrl+R (F5 too, in single-pane mode) |
 | Type a path | Ctrl+L, Alt+D or click empty space in the address bar. Accepts `%USERPROFILE%`, relative paths and file paths |
+| Select with the mouse | Click, Ctrl+click, Shift+click; drag a rectangle starting on empty space (Ctrl adds to the selection; the list scrolls at its edges); click empty space to deselect |
 | Sort | Click a column header (again to reverse) |
 | Resize a column | Drag the edge between headers (Name takes the remaining width; narrow panes hide Type) |
 | New tab / close tab | Ctrl+T, + button / Ctrl+W, Ctrl+F4, × button, middle-click the tab |
@@ -61,7 +62,7 @@ Recycle Bin.
 | Resize the panes | Drag the divider between them |
 | Copy / cut / paste | Ctrl+C / Ctrl+X / Ctrl+V. Works with Explorer and other apps in both directions |
 | Copy / move to the other pane | F5 / F6 (asks first). Total Commander style |
-| Drag and drop | Between panes, onto a folder row, and to or from Explorer, the desktop and other apps. Same drive moves, another drive copies; hold Ctrl to copy, Shift to move |
+| Drag and drop | Between panes, onto a folder row (also in the same pane; the row lights up), and to or from Explorer, the desktop and other apps. Same drive moves, another drive copies; hold Ctrl to copy, Shift to move |
 | Rename | F2 (the name is pre-selected without the extension) |
 | New folder | Ctrl+Shift+N, then type its name |
 | Delete | Del → Recycle Bin (no question, like Explorer); Shift+Del → permanently, after Windows asks. Where there is no Recycle Bin, Windows warns first |
@@ -88,6 +89,7 @@ tools/             smoke-test.ps1 (UI test), make-icon.ps1
 
 - **Runtime code generation is off, even in Debug builds** (because of `PublishAot`). Every .NET collection or object passed to WinUI needs interop code generated at compile time. `CsWinRTAotOptimizerEnabled=true` plus `AllowUnsafeBlocks` handle this. Assign `ItemsSource` from C# rather than `{x:Bind}`, so the generator sees the concrete type. Avoid `[...]` collection expressions typed as `IReadOnlyList<T>` (warning CsWinRT1032); use arrays.
 - **WinUI objects can arrive typed as a base class.** Trimming removes the type information C#/WinRT uses to recognise many control classes. Under AOT a `ListViewItem` shows up as `SelectorItem`, and an AutoSuggestBox's inner `TextBox` as `Control`, so `is ListViewItem` or `is TextBox` silently fails. Match a base class you are sure of (`ContentControl`, `FrameworkElement`), identify elements by `Name` or `DataContext`, and convert with `obj.As<T>()`, which uses a WinRT interface query. Always test interactive features in the published build: `.\build.cmd -Smoke`.
+- **Never let an exception escape a native callback.** Handlers for windowing events such as `AppWindow.Changed` are called from native code; an exception there kills the process instantly and skips the app's global handler (this was the minimize crash). Wrap such handlers in try/catch.
 - **Keyboard focus needs care.** Move focus after a shortcut's key event has finished (queue it on the dispatcher); WinUI can otherwise put focus straight back. Never let focus fall onto a random button: an empty folder has its own focusable area, and column headers are not focusable. Otherwise the next Enter or Space "clicks" whatever caught the focus. `TANDEM_DEBUG_FOCUS=1` traces focus changes.
 - **COM under AOT:** shell interfaces (`IFileOperation`, `IShellItem`) are declared with `[GeneratedComInterface]`, so .NET generates the COM glue at compile time. Method order must match the Windows SDK header exactly. Everything uses only the reverse-direction (Windows calling .NET) marshalling the generator supports; prefer `nint` for odd return types.
 - `EnableMsixTooling` must stay on. Without it `Tandem.pri` is not published and XAML fails to load in the published app.

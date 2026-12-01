@@ -31,12 +31,28 @@ public sealed partial class FileListView
         List.CanDragItems = true;
         List.DragItemsStarting += OnDragItemsStarting;
 
+        // The list handles drag events itself when a drag starts inside it (that's what blocked
+        // dropping onto a folder in the same pane), so listen to handled events too.
         AllowDrop = true;
-        DragEnter += OnDragEnter;
-        DragOver += OnDragOver;
-        Drop += OnDrop;
-        // No DragLeave clearing: it also fires when moving between rows. The cache is per drag
-        // (keyed by its data), so a new drag always re-reads.
+        List.AllowDrop = true;
+        AddHandler(DragEnterEvent, new DragEventHandler(OnDragEnter), handledEventsToo: true);
+        AddHandler(DragOverEvent, new DragEventHandler(OnDragOver), handledEventsToo: true);
+        AddHandler(DropEvent, new DragEventHandler(OnDrop), handledEventsToo: true);
+        AddHandler(DragLeaveEvent, new DragEventHandler((_, _) => HighlightDropRow(null)), handledEventsToo: true);
+        // No cache clearing on DragLeave: it also fires when moving between rows. The cache is per
+        // drag (keyed by its data), so a new drag always re-reads.
+    }
+
+    private Grid? _highlightedRow;
+
+    /// <summary>Highlights the folder row a drop would go into (like Explorer), or clears it.</summary>
+    private void HighlightDropRow(FileItem? folder)
+    {
+        var row = folder is null ? null : (List.ContainerFromItem(folder) as ContentControl)?.ContentTemplateRoot as Grid;
+        if (ReferenceEquals(row, _highlightedRow)) return;
+        if (_highlightedRow is not null) _highlightedRow.Background = null;
+        _highlightedRow = row;
+        if (row is not null) row.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"];
     }
 
     // ---------------------------------------------------------------- dragging out
@@ -126,6 +142,8 @@ public sealed partial class FileListView
         }
         finally
         {
+            e.Handled = true;
+            HighlightDropRow(null);
             ClearDrag();
             deferral.Complete();
         }
@@ -135,6 +153,8 @@ public sealed partial class FileListView
     {
         var (target, operation) = Evaluate(e, _dragPaths);
         e.AcceptedOperation = operation;
+        e.Handled = true;
+        HighlightDropRow(operation != DataPackageOperation.None ? FolderUnderPointer(e) : null);
         if (target is null || operation == DataPackageOperation.None) return;
 
         var folderName = Path.GetFileName(target.TrimEnd('\\'));
@@ -151,9 +171,7 @@ public sealed partial class FileListView
     /// </summary>
     private (string? Target, DataPackageOperation Operation) Evaluate(DragEventArgs e, IReadOnlyList<string>? paths)
     {
-        var target = ((e.OriginalSource as FrameworkElement)?.DataContext as FileItem) is { IsDirectory: true } row
-            ? row.FullPath
-            : CurrentFolder?.Invoke();
+        var target = FolderUnderPointer(e) is { } row ? row.FullPath : CurrentFolder?.Invoke();
         if (target is null || paths is not { Count: > 0 }) return (null, DataPackageOperation.None);
 
         foreach (var path in paths)
@@ -178,6 +196,17 @@ public sealed partial class FileListView
             return (target, DataPackageOperation.None);
 
         return (target, wanted);
+    }
+
+    /// <summary>
+    /// The folder row under the pointer, found from its position. (During a drag that started in
+    /// this list, the reported source element is the list itself, not the row under the pointer.)
+    /// </summary>
+    private FileItem? FolderUnderPointer(DragEventArgs e)
+    {
+        var position = e.GetPosition(List);
+        if (position.X < 0 || position.Y < 0 || position.X > List.ActualWidth || position.Y > List.ActualHeight) return null;
+        return ItemAt(position) is { IsDirectory: true } folder ? folder : null;
     }
 
     private static async Task<IReadOnlyList<string>?> ReadPathsAsync(DataPackageView view)

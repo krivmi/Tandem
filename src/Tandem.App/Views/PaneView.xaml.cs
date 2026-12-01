@@ -33,6 +33,7 @@ public sealed partial class PaneView : UserControl
     private FolderWatcher? _watcher;
     private CancellationTokenSource? _loadCts;
     private int _suggestVersion;
+    private bool _focusWhenShown;
     private int _addressSession;
     private bool _addressUntouched;
     private long _addressOpenedAt;
@@ -141,7 +142,10 @@ public sealed partial class PaneView : UserControl
     /// <summary>Puts keyboard focus on the file list (when a folder is shown).</summary>
     public void FocusContent()
     {
-        if (!IsHome) Files.FocusList();
+        if (IsHome) return;
+        // A new tab or pane may still be loading its folder: focus the list as soon as it's shown.
+        if (_contents is null) _focusWhenShown = true;
+        else Files.FocusList();
     }
 
     public void EditAddress()
@@ -276,7 +280,8 @@ public sealed partial class PaneView : UserControl
         var sameFolder = previous is not null && Tandem.Core.Navigation.Locations.AreSame(previous, contents.Path);
         if (!sameFolder) ClearExpectations();
         if (select is { Count: > 0 }) Files.Select(select);
-        if (focusList) Files.FocusList();
+        if (focusList || _focusWhenShown) Files.FocusList();
+        _focusWhenShown = false;
         StartWatching(contents);
         ApplyExpectedSelection();
         UpdateCommandButtons();
@@ -550,7 +555,8 @@ public sealed partial class PaneView : UserControl
             _addressTextBox = part.As<TextBox>();
             _addressTextBox.SelectionChanged += OnAddressSelectionChanged;
         }
-        SelectWholeAddressSoon();
+        if (_addressUntouched) _addressTextBox.SelectAll(); // now, before any keystroke can arrive
+        SelectWholeAddressSoon();                           // and again once WinUI has settled
     }
 
     private void SelectWholeAddressSoon() =>
@@ -567,8 +573,9 @@ public sealed partial class PaneView : UserControl
     private void OnAddressSelectionChanged(object sender, RoutedEventArgs e)
     {
         if (!_addressUntouched || Environment.TickCount64 - _addressOpenedAt > 500) return;
+        // Re-select right away (not queued), so a fast first keystroke can't slip in between.
         if (_addressTextBox is { } box && box.SelectionLength != box.Text.Length)
-            SelectWholeAddressSoon();
+            box.SelectAll();
     }
 
     private void OnAddressLostFocus(object sender, RoutedEventArgs e)

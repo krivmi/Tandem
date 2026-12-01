@@ -155,11 +155,17 @@ public sealed partial class FileListView
         {
             if (untouched) box.Select(0, stem);
         });
-        box.GotFocus += (_, _) => SelectStem();
+        box.GotFocus += (_, _) =>
+        {
+            if (untouched) box.Select(0, stem); // now, before any keystroke can arrive
+            SelectStem();                        // and again once WinUI has settled
+        };
         box.SelectionChanged += (_, _) =>
         {
+            // Re-select right away (not queued): a fast first keystroke must not slip in between.
+            // Selecting again raises SelectionChanged once more, but then the check is false.
             if (untouched && Environment.TickCount64 - openedAt < 500 && (box.SelectionStart != 0 || box.SelectionLength != stem))
-                SelectStem();
+                box.Select(0, stem);
         };
         box.TextChanged += (_, _) => untouched = false;
 

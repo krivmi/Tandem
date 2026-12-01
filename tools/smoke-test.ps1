@@ -161,6 +161,15 @@ public static class Fg {
     Send(M(x2, y2, 0x0004));                                                    // left up
   }
 
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+
+  /// <summary>Left click in screen pixels.</summary>
+  public static void Click(int x, int y) {
+    Send(M(x, y, 0)); System.Threading.Thread.Sleep(80);
+    Send(M(x, y, 0x0002)); System.Threading.Thread.Sleep(60);
+    Send(M(x, y, 0x0004));
+  }
+
   public static void ShiftKey(ushort vk) { Send(K(0x10, 0, 0), K(vk, 0, 0), K(vk, 0, 2), K(0x10, 0, 2)); }
 
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -230,6 +239,10 @@ function RowsOf($list) {
 function NamesOf($list) { @(RowsOf $list | ForEach-Object { $_.Current.Name }) }
 function SelectRow($list, [string]$name) {
     $row = RowsOf $list | Where-Object { $_.Current.Name -eq $name } | Select-Object -First 1
+    if (-not $row) {
+        Snap (Join-Path $env:TEMP 'tandem-smoke-missing-row.png')
+        throw "Row '$name' not found. Rows: $((NamesOf $list) -join ', '). Folders: $((BreadcrumbBars | ForEach-Object { LastCrumbOf $_ }) -join ' | ')"
+    }
     $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     return $row
 }
@@ -248,6 +261,16 @@ function LastCrumbOf($bar) {
 Launch $fixture
 try {
     $fixtureName = Split-Path $fixture -Leaf
+
+    Write-Host "`nWindow"
+    foreach ($i in 1..2) {
+        [Fg]::ShowWindow($proc.MainWindowHandle, 6) | Out-Null   # minimize
+        Start-Sleep -Milliseconds 600
+        [Fg]::ShowWindow($proc.MainWindowHandle, 9) | Out-Null   # restore
+        Start-Sleep -Milliseconds 600
+    }
+    $proc.Refresh()
+    Check 'minimizing and restoring the window keeps Tandem running' (-not $proc.HasExited)
 
     Write-Host "`nListing and sorting"
     $expected = @('alpha', 'beta', (Shown 'big.txt'), (Shown 'file2.txt'), (Shown 'file10.txt'))
@@ -383,10 +406,37 @@ try {
     $ok = WaitFor { (ListNames) -contains (Shown 'large.txt') -and (ListNames) -notcontains (Shown 'big.txt') }
     Check 'F2 renames a file and keeps its extension' $ok "names: $((ListNames) -join ', ')"
 
+    Write-Host "`nMouse selection and dropping in the same pane"
+    $list = ListOf 0
+    $rows = RowsOf $list
+    $listRect = $list.Current.BoundingRectangle
+    $firstRow = $rows[0].Current.BoundingRectangle
+    $lastRow = $rows[-1].Current.BoundingRectangle
+    $emptyX = [int]($listRect.Left + $listRect.Width * 0.6)
+    $emptyY = [int]($lastRow.Bottom + 40)
+    EnsureForeground
+    [Fg]::Drag($emptyX, $emptyY, [int]($listRect.Left + 80), [int]($firstRow.Top + 5))
+    $ok = WaitFor { (SelectedNames).Count -eq $rows.Count }
+    Check 'dragging a rectangle from empty space selects the rows it covers' $ok "selected $((SelectedNames).Count) of $($rows.Count)"
+    [Fg]::Click($emptyX, $emptyY)
+    $ok = WaitFor { (SelectedNames).Count -eq 0 }
+    Check 'clicking empty space clears the selection' $ok "still selected: $((SelectedNames) -join ', ')"
+
+    [IO.File]::WriteAllText("$fixture\drag-me.txt", "x")
+    WaitFor { (ListNames) -contains (Shown 'drag-me.txt') } | Out-Null
+    $from = (RowsOf (ListOf 0) | Where-Object { $_.Current.Name -eq (Shown 'drag-me.txt') }).Current.BoundingRectangle
+    $to = (RowsOf (ListOf 0) | Where-Object { $_.Current.Name -eq 'beta' }).Current.BoundingRectangle
+    EnsureForeground
+    [Fg]::Drag([int]($from.Left + 60), [int]($from.Top + $from.Height / 2), [int]($to.Left + 60), [int]($to.Top + $to.Height / 2))
+    $ok = WaitFor { (Test-Path "$fixture\beta\drag-me.txt") -and -not (Test-Path "$fixture\drag-me.txt") } 6000
+    Check 'dragging a file onto a folder in the same pane moves it into that folder' $ok
+
     $toggle = FindByName 'Dual pane' $CT::Button
     $toggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     WaitFor { (BreadcrumbBars).Count -eq 2 } | Out-Null
-    Start-Sleep -Milliseconds 300
+    $divider = (BreadcrumbBars)[0].Current.BoundingRectangle.Right
+    $ok = WaitFor { [System.Windows.Automation.AutomationElement]::FocusedElement.Current.BoundingRectangle.Left -gt $divider }
+    Check 'opening the second pane puts keyboard focus in it' $ok
     PressCtrl 'L'                                    # the new (right) pane is active
     Start-Sleep -Milliseconds 300
     TypeAndEnter "$fixture\alpha"

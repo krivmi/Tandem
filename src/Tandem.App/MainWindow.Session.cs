@@ -75,21 +75,39 @@ public sealed partial class MainWindow
 
         AppWindow.MoveAndResize(rect);
         _normalPlacement = placement with { Maximized = false };
-        if (placement.Maximized && AppWindow.Presenter is OverlappedPresenter presenter)
-            presenter.Maximize();
+        if (placement.Maximized && AppWindow.Presenter is { Kind: AppWindowPresenterKind.Overlapped } presenter)
+            WinRT.CastExtensions.As<OverlappedPresenter>(presenter).Maximize();
     }
 
     /// <summary>Remembers the normal (not maximized) size and position as the user moves the window.</summary>
     private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
     {
-        if (args.DidSizeChange || args.DidPositionChange || args.DidPresenterChange)
+        // This is called from native windowing code: an exception escaping here kills the
+        // process instantly (no chance for the app's global handler), so never let one out.
+        try
         {
-            if (sender.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Restored })
-                _normalPlacement = new WindowPlacement(sender.Position.X, sender.Position.Y, sender.Size.Width, sender.Size.Height, false);
-            ScheduleSessionSave();
+            if (args.DidSizeChange || args.DidPositionChange || args.DidPresenterChange)
+            {
+                if (WindowState(sender) == OverlappedPresenterState.Restored)
+                    _normalPlacement = new WindowPlacement(sender.Position.X, sender.Position.Y, sender.Size.Width, sender.Size.Height, false);
+                ScheduleSessionSave();
+            }
+            if (args.DidSizeChange) UpdateCaptionButtonsInset();
         }
-        if (args.DidSizeChange) UpdateCaptionButtonsInset();
+        catch (Exception ex)
+        {
+            Core.Diagnostics.Log.Error("Window change handler failed", ex);
+        }
     }
+
+    /// <summary>
+    /// Minimized / maximized / restored. NativeAOT note: the presenter can arrive typed as its base
+    /// class, so check its kind and convert with As&lt;T&gt;() instead of using "is OverlappedPresenter".
+    /// </summary>
+    private static OverlappedPresenterState? WindowState(AppWindow window) =>
+        window.Presenter is { Kind: AppWindowPresenterKind.Overlapped } presenter
+            ? WinRT.CastExtensions.As<OverlappedPresenter>(presenter).State
+            : null;
 
     private void ScheduleSessionSave()
     {
@@ -109,7 +127,7 @@ public sealed partial class MainWindow
         _saveTimer?.Stop();
         if (_panes.Count == 0) return;
 
-        var maximized = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized };
+        var maximized = WindowState(AppWindow) == OverlappedPresenterState.Maximized;
         var state = new SessionState
         {
             DualPane = IsDualPane,

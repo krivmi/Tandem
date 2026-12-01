@@ -44,6 +44,7 @@ public sealed partial class FileListView : UserControl
         InitializeComponent();
         BuildHeader();
         InitializeDragDrop();
+        InitializeMarquee();
         SizeChanged += (_, e) => UpdateResponsiveColumns(e.NewSize.Width);
         // Middle-click a folder: open it in a new tab. Rows handle pointer presses themselves,
         // so listen to handled events too.

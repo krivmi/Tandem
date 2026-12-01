@@ -57,6 +57,13 @@
             </ListView.ItemTemplate>
         </ListView>
 
+        <!-- Rubber-band selection rectangle (drawn over the list, never takes clicks). -->
+        <Canvas x:Name="MarqueeLayer" Grid.Row="1" IsHitTestVisible="False">
+            <Rectangle x:Name="Marquee" Visibility="Collapsed" RadiusX="2" RadiusY="2" StrokeThickness="1"
+                       Fill="{ThemeResource AccentFillColorSelectedTextBackgroundBrush}" Opacity="0.35"
+                       Stroke="{ThemeResource AccentFillColorDefaultBrush}" />
+        </Canvas>
+
         <!-- Shown for empty folders. Focusable, so keyboard focus (and Backspace / Tab) stays in
              the pane instead of falling onto some button elsewhere in the window. -->
         <ContentControl x:Name="EmptyState" Grid.Row="1" Visibility="Collapsed"

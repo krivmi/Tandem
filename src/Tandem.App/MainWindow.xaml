@@ -31,7 +31,7 @@
                 </StackPanel>
             </Grid>
             <ToggleButton x:Name="DualPaneToggle" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0"
-                          Padding="10,5" Click="OnDualPaneToggleClick"
+                          Padding="10,5" Click="OnDualPaneToggleClick" AllowFocusOnInteraction="False"
                           ToolTipService.ToolTip="Dual pane (Ctrl+\)" AutomationProperties.Name="Dual pane">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <FontIcon Glyph="&#xE89A;" FontSize="14" />

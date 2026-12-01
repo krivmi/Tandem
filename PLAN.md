@@ -185,3 +185,10 @@ Each milestone ends with a working, runnable app and a git commit.
   - Deviation: progress uses Windows' own progress window rather than a Tandem panel. It's robust and familiar (pause, speed graph, conflict choices); a Tandem operations panel can come later.
   - Not yet: Undo (Ctrl+Z); paths over 260 characters in the copy engine; dropping onto sidebar entries or tabs. Clipboard exchange with Explorer is built to Explorer's format and unit-tested, but has not been tried live here (the smoke test leaves the clipboard alone).
   - Fixed along the way: WinUI moved the caret in the rename box right after opening (typing was inserted instead of replacing). Windows' copy engine briefly takes the foreground with an invisible window after each operation (same as in Explorer; the test now allows for it).
+- **Fixes after M3 (2026-12-01), reported by the user:**
+  - Crash when restoring after minimize: Windows reports a meaningless caption-button inset while minimized, which became an invalid column width inside a native windowing callback (which kills the process). Guarded the value, wrapped the handler, and made the maximized/restored checks AOT-safe.
+  - Dropping onto a folder in the same pane: the list marks its own drag events handled, and during such a drag the reported source element is the list itself. Now drag events are handled even when marked handled, and the target row is found from the pointer position; the target folder row is highlighted.
+  - Rubber-band selection (WinUI's ListView has none): drag a rectangle from empty space, Ctrl adds to the selection, works across scrolled-out rows, auto-scrolls at the edges.
+  - Clicking empty space clears the selection.
+  - Found by the new tests: opening the second pane didn't move keyboard focus into it; results of an operation could pull focus to another pane; a very fast first keystroke could beat the rename/address "select all".
+  - Smoke test: 41 checks (minimize/restore, rubber band, deselect, same-pane drop, focus after opening a pane).
