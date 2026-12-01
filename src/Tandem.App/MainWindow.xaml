@@ -3,7 +3,7 @@
     x:Class="Tandem.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:local="using:Tandem"
+    xmlns:v="using:Tandem.Views"
     Title="Tandem">
 
     <Window.SystemBackdrop>
@@ -14,7 +14,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="28" />
+            <RowDefinition Height="30" />
         </Grid.RowDefinitions>
 
         <!-- Title bar (drag region). Caption buttons are drawn by Windows on the right. -->
@@ -25,60 +25,30 @@
             </StackPanel>
         </Grid>
 
-        <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="240" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-
-            <!-- Sidebar -->
-            <ScrollViewer Grid.Column="0" Padding="8,0,8,8">
-                <StackPanel Spacing="2">
-                    <Button Style="{StaticResource SidebarButtonStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="12">
-                            <FontIcon Glyph="&#xE80F;" FontSize="16" />
-                            <TextBlock Text="Home" />
-                        </StackPanel>
-                    </Button>
-
-                    <TextBlock Text="Drives" Margin="12,16,0,6"
-                               Style="{StaticResource CaptionTextBlockStyle}"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-
-                    <ItemsControl x:Name="DriveItems">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="local:DriveItem">
-                                <Button Style="{StaticResource SidebarButtonStyle}">
-                                    <StackPanel Orientation="Horizontal" Spacing="12">
-                                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" />
-                                        <TextBlock Text="{x:Bind Label}" />
-                                    </StackPanel>
-                                </Button>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-            </ScrollViewer>
-
-            <!-- Content area (panes arrive in M1/M2) -->
-            <Border Grid.Column="1" Margin="0,0,8,0"
-                    CornerRadius="8"
-                    Background="{ThemeResource LayerFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1">
-                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
-                    <Image Source="ms-appx:///Assets/Tandem-256.png" Width="64" Height="64" />
-                    <TextBlock Text="Tandem" HorizontalAlignment="Center" Style="{StaticResource TitleTextBlockStyle}" />
-                    <TextBlock Text="Milestone 0: the skeleton. Folder browsing arrives in M1."
-                               HorizontalAlignment="Center"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-            </Border>
-        </Grid>
+        <NavigationView
+            x:Name="Sidebar"
+            Grid.Row="1"
+            PaneDisplayMode="Left"
+            IsBackButtonVisible="Collapsed"
+            IsPaneToggleButtonVisible="False"
+            IsSettingsVisible="False"
+            IsTitleBarAutoPaddingEnabled="False"
+            OpenPaneLength="248"
+            ItemInvoked="OnSidebarItemInvoked"
+            SelectionChanged="OnSidebarSelectionChanged">
+            <v:PaneView x:Name="Pane" />
+        </NavigationView>
 
         <!-- Status bar -->
         <Grid Grid.Row="2" Padding="16,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
             <TextBlock x:Name="StatusText" VerticalAlignment="Center"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock x:Name="SpaceText" Grid.Column="1" VerticalAlignment="Center"
                        Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </Grid>

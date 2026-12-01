@@ -10,6 +10,7 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
+        Shell.ProcessSetup.Initialize();
 
         // Robustness: log everything, and keep the app alive after UI-thread exceptions.
         UnhandledException += (_, e) =>
@@ -30,5 +31,10 @@ public partial class App : Application
     {
         _window = new MainWindow();
         _window.Activate();
+
+        // "Tandem.exe C:\some\folder" opens that folder instead of Home.
+        var startPath = Environment.GetCommandLineArgs().Skip(1).FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(startPath))
+            _window.OpenLocation(startPath);
     }
 }

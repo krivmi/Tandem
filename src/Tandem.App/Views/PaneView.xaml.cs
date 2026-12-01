@@ -1,0 +1,571 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Tandem.Core.Diagnostics;
+using Tandem.Core.Files;
+using Tandem.Core.Navigation;
+using Tandem.Core.Paths;
+using Tandem.Models;
+using Tandem.Services;
+using Tandem.Shell;
+using Tandem.Shell.Drives;
+using Tandem.Shell.Files;
+using Windows.System;
+using WinRT;
+
+namespace Tandem.Views;
+
+/// <summary>
+/// One browsing pane: toolbar, address bar and content (Home page or a folder).
+/// Owns the history and the live view of the current folder. M2 puts several of these side by side and in tabs.
+/// </summary>
+public sealed partial class PaneView : UserControl
+{
+    private enum NavigationKind { New, Back, Forward, Refresh }
+
+    private static readonly TimeSpan SpinnerDelay = TimeSpan.FromMilliseconds(150);
+
+    private readonly NavigationHistory _history = new(Locations.Home);
+    private SortOrder _sort = SortOrder.Default;
+    private FolderContents? _contents;
+    private FolderWatcher? _watcher;
+    private CancellationTokenSource? _loadCts;
+    private int _suggestVersion;
+    private bool _addressUntouched;
+    private long _addressOpenedAt;
+    private TextBox? _addressTextBox;
+
+    public PaneView()
+    {
+        InitializeComponent();
+
+        Files.ItemsInvoked += OnItemsInvoked;
+        Files.UpRequested += () => _ = GoUpAsync();
+        Files.SortRequested += OnSortRequested;
+        Files.SelectionChanged += () => StatusChanged?.Invoke();
+        HomePage.LocationInvoked += location => _ = NavigateAsync(location);
+
+        // Mouse back/forward buttons, even when a child already handled the click.
+        AddHandler(PointerPressedEvent, new PointerEventHandler(OnPointerPressed), handledEventsToo: true);
+        Unloaded += (_, _) => StopWatching();
+
+
+        ShowHome();
+        UpdateChrome();
+    }
+
+    /// <summary>The current location: a folder path or <see cref="Locations.Home"/>.</summary>
+    public string Location => _history.Current;
+
+    public bool IsHome => Locations.IsHome(Location);
+
+    public int ItemCount => _contents?.Count ?? 0;
+
+    public IReadOnlyList<FileItem> SelectedItems => IsHome ? [] : Files.SelectedItems;
+
+    /// <summary>Items read so far while a slow folder is loading, or null when not loading.</summary>
+    public int? LoadingCount { get; private set; }
+
+    public event Action? LocationChanged;
+
+    public event Action? StatusChanged;
+
+    public Task<bool> NavigateAsync(string location, string? selectName = null) =>
+        GoAsync(location, NavigationKind.New, selectName is null ? null : new[] { selectName });
+
+    public async Task GoBackAsync()
+    {
+        if (_history.PeekBack() is { } target)
+            await GoAsync(target, NavigationKind.Back, ChildToSelect(target));
+    }
+
+    public async Task GoForwardAsync()
+    {
+        if (_history.PeekForward() is { } target)
+            await GoAsync(target, NavigationKind.Forward, ChildToSelect(target));
+    }
+
+    /// <summary>Goes to the parent folder and selects the folder we came from. From a drive root, goes Home.</summary>
+    public async Task GoUpAsync()
+    {
+        if (IsHome) return;
+        var parent = PathSegments.GetParent(Location) ?? Locations.Home;
+        await GoAsync(parent, NavigationKind.New, ChildToSelect(parent));
+    }
+
+    /// <summary>Reloads the folder, keeping the selection. If the folder is gone, moves to the nearest parent that exists.</summary>
+    public async Task RefreshAsync()
+    {
+        var selected = Files.SelectedItems.Select(i => i.Name).ToList();
+        var result = await LoadAsync(Location, selected, focusList: false);
+        if (result is FolderError.NotFound or FolderError.DriveNotReady && !IsHome)
+        {
+            var missing = Location;
+            var fallback = await Task.Run(() => NearestExistingParent(missing));
+            if (await LoadAsync(fallback, null, focusList: true) is null)
+            {
+                _history.ReplaceCurrent(fallback);
+                UpdateChrome();
+                LocationChanged?.Invoke();
+                ShowMessage(InfoBarSeverity.Warning, "Folder no longer available", $"\"{missing}\" was moved, deleted or disconnected.");
+            }
+        }
+    }
+
+    /// <summary>Puts keyboard focus on the file list (when a folder is shown).</summary>
+    public void FocusContent()
+    {
+        if (!IsHome) Files.FocusList();
+    }
+
+    public void EditAddress()
+    {
+        BreadcrumbHost.Visibility = Visibility.Collapsed;
+        AddressBox.Visibility = Visibility.Visible;
+        AddressBox.UpdateLayout();
+
+        // The whole path must be selected so the first keystroke replaces it.
+        _addressUntouched = true;
+        _addressOpenedAt = Environment.TickCount64;
+        AddressBox.Text = IsHome ? "" : Location;
+        AddressBox.Focus(FocusState.Programmatic);
+    }
+
+    // ---------------------------------------------------------------- navigation core
+
+    private async Task<bool> GoAsync(string location, NavigationKind kind, IReadOnlyList<string>? select)
+    {
+        var target = Resolve(location);
+        if (await LoadAsync(target, select, focusList: true) is not null)
+            return false;
+
+        switch (kind)
+        {
+            case NavigationKind.New: _history.Navigate(target); break;
+            case NavigationKind.Back: _history.GoBack(); break;
+            case NavigationKind.Forward: _history.GoForward(); break;
+        }
+
+        UpdateChrome();
+        LocationChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>Loads and shows a location. Returns null on success, or why it failed (the error is already shown).</summary>
+    private async Task<FolderError?> LoadAsync(string target, IReadOnlyList<string>? select, bool focusList)
+    {
+        _loadCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _loadCts = cts;
+        IconCache.Instance.CancelPending();
+
+        if (Locations.IsHome(target))
+        {
+            ShowHome();
+            return null;
+        }
+
+        var options = ReadOptions.FromExplorer();
+        var hideExtensions = ExplorerSettings.HideKnownExtensions;
+        var sort = _sort;
+        ShowSpinnerSoon(cts);
+
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var contents = await Task.Run(() =>
+            {
+                var entries = DirectoryReader.Read(target, options, cts.Token, count => ReportProgress(cts, count));
+                FileTypeNames.Fill(entries);
+                FileEntryComparer.Sort(entries, sort);
+                return new FolderContents(target, entries, sort, hideExtensions);
+            }, cts.Token);
+
+            if (_loadCts != cts) return FolderError.Other; // superseded by a newer navigation
+            var readMs = timer.ElapsedMilliseconds;
+            ShowFolder(contents, select, focusList);
+            if (timer.ElapsedMilliseconds > 100)
+                Log.Info($"Slow folder: {target} ({contents.Count:N0} items) read+sort {readMs} ms, shown after {timer.ElapsedMilliseconds} ms");
+            return null;
+        }
+        catch (OperationCanceledException)
+        {
+            return FolderError.Other;
+        }
+        catch (FolderReadException ex)
+        {
+            if (_loadCts == cts) ShowReadError(ex);
+            return ex.Error;
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Loading {target} failed", ex);
+            if (_loadCts == cts) ShowMessage(InfoBarSeverity.Error, "Can't open this folder", ex.Message);
+            return FolderError.Other;
+        }
+        finally
+        {
+            if (_loadCts == cts)
+            {
+                // Stops the delayed spinner and any queued progress report from switching "Loading…" back on.
+                cts.Cancel();
+                SetLoading(null);
+            }
+        }
+    }
+
+    private void ShowHome()
+    {
+        StopWatching();
+        _contents = null;
+        ErrorBar.IsOpen = false;
+        Files.Visibility = Visibility.Collapsed;
+        HomePage.Visibility = Visibility.Visible;
+        SetLoading(null);
+        DriveService.Instance.Refresh();
+    }
+
+    private void ShowFolder(FolderContents contents, IReadOnlyList<string>? select, bool focusList)
+    {
+        StopWatching();
+        _contents = contents;
+        _sort = contents.Sort;
+        ErrorBar.IsOpen = false;
+        HomePage.Visibility = Visibility.Collapsed;
+        Files.Visibility = Visibility.Visible;
+        Files.Show(contents);
+        if (select is { Count: > 0 }) Files.Select(select);
+        if (focusList) Files.FocusList();
+        StartWatching(contents);
+        StatusChanged?.Invoke();
+    }
+
+    /// <summary>When moving to a parent of the current folder, the child to re-select (the folder we came from).</summary>
+    private IReadOnlyList<string>? ChildToSelect(string target) =>
+        Locations.ChildOnPath(target, Location) is { } child ? new[] { child } : null;
+
+    /// <summary>Expands %VARIABLES% and resolves paths typed relative to the current folder.</summary>
+    private string Resolve(string location)
+    {
+        if (Locations.IsHome(location)) return Locations.Home;
+        var path = Environment.ExpandEnvironmentVariables(location.Trim().Trim('"'));
+        if (!Path.IsPathFullyQualified(path) && !path.StartsWith(@"\\", StringComparison.Ordinal) && !IsHome)
+            path = Path.GetFullPath(Path.Combine(Location, path));
+        return PathSegments.Normalize(path);
+    }
+
+    private static string NearestExistingParent(string path)
+    {
+        for (var p = PathSegments.GetParent(path); p is not null; p = PathSegments.GetParent(p))
+        {
+            if (Directory.Exists(p)) return p;
+        }
+        return Locations.Home;
+    }
+
+    // ---------------------------------------------------------------- live updates
+
+    private void StartWatching(FolderContents contents)
+    {
+        var options = ReadOptions.FromExplorer();
+        _watcher = FolderWatcher.TryStart(contents.Path, changes => OnFolderChanged(contents, changes, options));
+    }
+
+    private void StopWatching()
+    {
+        _watcher?.Dispose();
+        _watcher = null;
+    }
+
+    /// <summary>Runs on a thread-pool thread: reads the changed entries, then applies them on the UI thread.</summary>
+    private void OnFolderChanged(FolderContents contents, FolderChanges changes, ReadOptions options)
+    {
+        List<EntryUpdate>? updates = null;
+        if (!changes.NeedsFullReload && changes.Names.Count <= 500)
+        {
+            updates = changes.Names
+                .Select(name => new EntryUpdate(name, DirectoryReader.ReadOne(Path.Combine(contents.Path, name), options)))
+                .ToList();
+            FileTypeNames.Fill(updates.Where(u => u.Entry is not null).Select(u => u.Entry!).ToList());
+        }
+
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_contents != contents) return; // the user moved on
+            if (updates is null || !contents.Apply(updates))
+                _ = RefreshAsync();
+            StatusChanged?.Invoke();
+        });
+    }
+
+    // ---------------------------------------------------------------- opening items
+
+    private async void OnItemsInvoked(IReadOnlyList<FileItem> items)
+    {
+        // Several files: open each (capped, like Explorer's warning threshold). Folders: open the first.
+        foreach (var file in items.Where(i => !i.IsDirectory).Take(15))
+        {
+            if (await ShellLauncher.OpenAsync(file.FullPath) is { } error)
+                ShowMessage(InfoBarSeverity.Error, "Can't open file", error);
+        }
+
+        if (items.FirstOrDefault(i => i.IsDirectory) is { } folder)
+            await NavigateAsync(folder.FullPath);
+    }
+
+    /// <summary>Address bar input: a folder opens; a file opens in its app and its folder is shown with it selected.</summary>
+    private async Task OpenTypedAsync(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        var target = Resolve(text);
+        var isFile = await Task.Run(() => File.Exists(target));
+        if (!isFile)
+        {
+            await GoAsync(target, NavigationKind.New, null);
+            return;
+        }
+
+        if (await ShellLauncher.OpenAsync(target) is { } error)
+            ShowMessage(InfoBarSeverity.Error, "Can't open file", error);
+        if (Path.GetDirectoryName(target) is { } folder)
+            await NavigateAsync(folder, Path.GetFileName(target));
+    }
+
+    // ---------------------------------------------------------------- sorting
+
+    private void OnSortRequested(SortColumn column)
+    {
+        _sort = _sort.Toggle(column);
+        if (_contents is null) return;
+        _contents.Resort(_sort);
+        Files.ShowResorted(_contents);
+    }
+
+    // ---------------------------------------------------------------- chrome: buttons, breadcrumb, status
+
+    private void UpdateChrome()
+    {
+        BackButton.IsEnabled = _history.CanGoBack;
+        ForwardButton.IsEnabled = _history.CanGoForward;
+        UpButton.IsEnabled = !IsHome;
+
+        var crumbs = new List<BreadcrumbItem>();
+        if (IsHome)
+        {
+            crumbs.Add(new BreadcrumbItem("Home", Locations.Home));
+            LocationIcon.Glyph = "\uE80F";
+        }
+        else
+        {
+            var segments = PathSegments.Split(Location);
+            for (var i = 0; i < segments.Count; i++)
+            {
+                var name = segments[i].Name;
+                if (i == 0 && DriveService.Instance.Find(segments[0].FullPath) is { } drive)
+                    name = drive.Name;
+                crumbs.Add(new BreadcrumbItem(name, segments[i].FullPath));
+            }
+
+            var kind = DriveService.Instance.Find(Location)?.Entry.Kind;
+            LocationIcon.Glyph = segments.Count == 1
+                ? kind == DriveKind.Network || Location.StartsWith(@"\\", StringComparison.Ordinal) ? "\uE8CE" : "\uEDA2"
+                : "\uE8B7";
+        }
+        Breadcrumb.ItemsSource = crumbs;
+    }
+
+    private void SetLoading(int? count)
+    {
+        LoadingCount = count;
+        LoadingRing.IsActive = count is not null;
+        StatusChanged?.Invoke();
+    }
+
+    /// <summary>Shows the spinner only for loads that take noticeably long, so fast folders never flicker.</summary>
+    private async void ShowSpinnerSoon(CancellationTokenSource cts)
+    {
+        try { await Task.Delay(SpinnerDelay, cts.Token); }
+        catch (OperationCanceledException) { return; }
+        // The delay can elapse while the UI thread is busy finishing the load; the load cancels cts when done.
+        if (_loadCts == cts && !cts.IsCancellationRequested && LoadingCount is null) SetLoading(0);
+    }
+
+    private void ReportProgress(CancellationTokenSource cts, int count) =>
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_loadCts == cts && !cts.IsCancellationRequested) SetLoading(count);
+        });
+
+    private void ShowReadError(FolderReadException ex)
+    {
+        var name = PathSegments.Split(ex.Path).LastOrDefault().Name ?? ex.Path;
+        var (title, message) = ex.Error switch
+        {
+            FolderError.AccessDenied => ("Access denied", $"You don't have permission to open \"{name}\"."),
+            FolderError.NotFound => ("Folder not found", $"Tandem can't find \"{ex.Path}\". Check the spelling and try again."),
+            FolderError.DriveNotReady => ("Drive not ready", $"\"{ex.Path}\" isn't available. Insert the disk or check the connection."),
+            FolderError.NotAFolder => ("Not a folder", $"\"{ex.Path}\" is a file, not a folder."),
+            _ => ("Can't open this folder", ex.Message),
+        };
+        ShowMessage(InfoBarSeverity.Error, title, message);
+    }
+
+    private void ShowMessage(InfoBarSeverity severity, string title, string message)
+    {
+        ErrorBar.Severity = severity;
+        ErrorBar.Title = title;
+        ErrorBar.Message = message;
+        ErrorBar.IsOpen = true;
+    }
+
+    // ---------------------------------------------------------------- event handlers
+
+    private void OnBackClick(object sender, RoutedEventArgs e) => _ = GoBackAsync();
+    private void OnForwardClick(object sender, RoutedEventArgs e) => _ = GoForwardAsync();
+    private void OnUpClick(object sender, RoutedEventArgs e) => _ = GoUpAsync();
+    private void OnRefreshClick(object sender, RoutedEventArgs e) => _ = RefreshAsync();
+
+    private void OnBackAccelerator(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; _ = GoBackAsync(); }
+    private void OnForwardAccelerator(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; _ = GoForwardAsync(); }
+    private void OnUpAccelerator(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; _ = GoUpAsync(); }
+    private void OnRefreshAccelerator(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; _ = RefreshAsync(); }
+    private void OnEditAddressAccelerator(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; EditAddress(); }
+
+    private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        var props = e.GetCurrentPoint(this).Properties;
+        if (props.IsXButton1Pressed) { _ = GoBackAsync(); e.Handled = true; }
+        else if (props.IsXButton2Pressed) { _ = GoForwardAsync(); e.Handled = true; }
+    }
+
+    private void OnBreadcrumbClicked(BreadcrumbBar sender, BreadcrumbBarItemClickedEventArgs args)
+    {
+        if (args.Item is BreadcrumbItem crumb && !Locations.AreSame(crumb.Location, Location))
+            _ = GoAsync(crumb.Location, NavigationKind.New, ChildToSelect(crumb.Location));
+    }
+
+    /// <summary>A click on the empty part of the address bar (not on a crumb) switches to typing.</summary>
+    private void OnAddressTapped(object sender, TappedRoutedEventArgs e)
+    {
+        // A crumb (or anything inside it) has our BreadcrumbItem as DataContext. (Checking for
+        // BreadcrumbBarItem doesn't work under NativeAOT, where it arrives as a base type.)
+        for (var node = e.OriginalSource as DependencyObject; node is not null && node != BreadcrumbHost; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is FrameworkElement { DataContext: BreadcrumbItem }) return;
+        }
+        EditAddress();
+    }
+
+    private async void OnAddressTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
+        {
+            if (args.Reason == AutoSuggestionBoxTextChangeReason.ProgrammaticChange) SelectWholeAddressSoon();
+            return;
+        }
+        _addressUntouched = false;
+        var version = ++_suggestVersion;
+        var text = sender.Text;
+        var baseFolder = IsHome ? null : Location;
+        var options = ReadOptions.FromExplorer();
+        var suggestions = await Task.Run(() => SuggestFolders(text, baseFolder, options));
+        if (version == _suggestVersion && AddressBox.Visibility == Visibility.Visible)
+            sender.ItemsSource = suggestions;
+    }
+
+    private async void OnAddressSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        var text = args.ChosenSuggestion as string ?? args.QueryText;
+        FocusContent(); // before hiding the editor, so focus doesn't fall onto a column header
+        CloseAddressEditor();
+        await OpenTypedAsync(text);
+    }
+
+    private void OnAddressKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Escape) return;
+        CloseAddressEditor();
+        if (!IsHome) Files.FocusList();
+        e.Handled = true;
+    }
+
+    /// <summary>Selects the whole path once the inner text box really has focus (bubbles up from it).</summary>
+    private void OnAddressGotFocus(object sender, RoutedEventArgs e)
+    {
+        if (_addressTextBox is null)
+        {
+            // The AutoSuggestBox's inner TextBox (template part "TextBox") only exists once the box
+            // has been shown. NativeAOT note: it arrives typed as a plain Control, so `is TextBox`
+            // fails; find it by name and cast through the WinRT interface instead.
+            if (e.OriginalSource is not FrameworkElement { Name: "TextBox" } part) return;
+            _addressTextBox = part.As<TextBox>();
+            _addressTextBox.SelectionChanged += OnAddressSelectionChanged;
+        }
+        SelectWholeAddressSoon();
+    }
+
+    private void SelectWholeAddressSoon() =>
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (_addressUntouched) _addressTextBox?.SelectAll();
+        });
+
+    /// <summary>
+    /// AutoSuggestBox moves the caret to the end a frame or two after it gets focus, and the click
+    /// that opened the editor can place the caret too. Until the user types, and only right after
+    /// opening, any collapsed selection is turned back into "select all".
+    /// </summary>
+    private void OnAddressSelectionChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_addressUntouched || Environment.TickCount64 - _addressOpenedAt > 500) return;
+        if (_addressTextBox is { } box && box.SelectionLength != box.Text.Length)
+            SelectWholeAddressSoon();
+    }
+
+    private void OnAddressLostFocus(object sender, RoutedEventArgs e)
+    {
+        // Clicking a suggestion moves focus into the popup; keep the editor open for that.
+        if (!AddressBox.IsSuggestionListOpen) CloseAddressEditor();
+    }
+
+    private void CloseAddressEditor()
+    {
+        _suggestVersion++;
+        AddressBox.ItemsSource = null;
+        AddressBox.Visibility = Visibility.Collapsed;
+        BreadcrumbHost.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>Up to 12 subfolders matching what was typed so far ("C:\Us" → "C:\Users").</summary>
+    private static List<string> SuggestFolders(string text, string? baseFolder, ReadOptions options)
+    {
+        try
+        {
+            var typed = Environment.ExpandEnvironmentVariables(text.Trim().Trim('"'));
+            if (typed.Length == 0) return [];
+            if (!Path.IsPathFullyQualified(typed) && !typed.StartsWith(@"\\", StringComparison.Ordinal))
+            {
+                if (baseFolder is null) return [];
+                typed = Path.Combine(baseFolder, typed);
+            }
+
+            var endsWithSeparator = typed.EndsWith('\\') || typed.EndsWith('/');
+            var folder = endsWithSeparator ? typed : Path.GetDirectoryName(typed);
+            var prefix = endsWithSeparator ? "" : Path.GetFileName(typed);
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return [];
+
+            var enumOptions = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0 };
+            return new DirectoryInfo(folder).EnumerateDirectories(prefix + "*", enumOptions)
+                .Where(d => DirectoryReader.IsVisible(d.Attributes, options))
+                .Select(d => d.FullName)
+                .Take(12)
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
+        {
+            return [];
+        }
+    }
+
+}

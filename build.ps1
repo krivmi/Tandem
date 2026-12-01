@@ -6,10 +6,12 @@
     .\build.ps1             # debug build + tests
     .\build.ps1 -Run        # debug build, then start the app
     .\build.ps1 -Publish    # NativeAOT release build into publish\win-x64
+    .\build.ps1 -Smoke      # publish, then drive the real app through tools\smoke-test.ps1
 #>
 param(
     [switch]$Run,
     [switch]$Publish,
+    [switch]$Smoke,
     [ValidateSet('x64', 'arm64')][string]$Arch = 'x64'
 )
 
@@ -26,10 +28,15 @@ function Invoke-Step([string]$Name, [scriptblock]$Body) {
     if ($LASTEXITCODE -ne 0) { throw "$Name failed (exit code $LASTEXITCODE)" }
 }
 
-if ($Publish) {
+if ($Publish -or $Smoke) {
     $out = "publish\win-$Arch"
     Invoke-Step 'Publish (NativeAOT)' { dotnet publish src\Tandem.App -c Release -r "win-$Arch" -o $out -nologo }
     Write-Host "Done: $out\Tandem.exe" -ForegroundColor Green
+    if ($Smoke) {
+        Write-Host "==> Smoke test (takes over keyboard and mouse for ~15 s)" -ForegroundColor Cyan
+        & powershell -NoProfile -ExecutionPolicy Bypass -File tools\smoke-test.ps1 -Exe "$out\Tandem.exe"
+        if ($LASTEXITCODE -ne 0) { throw "Smoke test failed" }
+    }
     return
 }
 

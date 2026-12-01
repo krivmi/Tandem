@@ -1,3 +1,4 @@
+// Drives
 GetLogicalDrives
 GetDriveType
 DRIVE_FIXED
@@ -5,3 +6,21 @@ DRIVE_REMOVABLE
 DRIVE_REMOTE
 DRIVE_CDROM
 DRIVE_RAMDISK
+SetErrorMode
+
+// Icons and file types
+
+
+DestroyIcon
+GetIconInfo
+GetObject
+BITMAP
+GetDIBits
+DeleteObject
+CreateCompatibleDC
+DeleteDC
+
+// Known folders
+SHGetKnownFolderPath
+FOLDERID_Downloads
+CoTaskMemFree

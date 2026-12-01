@@ -147,6 +147,10 @@ Each milestone ends with a working, runnable app and a git commit.
 
 ### Progress log
 - **M0 done (2026-12-01).** Windows App SDK 2.7 (WinUI + Foundation + DWrite packages only), .NET 10.0.404, Windows SDK projection 10.0.26100.87. The NativeAOT `Tandem.exe` is 4.6 MB; the publish folder is about 66 MB without debug symbols. Time to first frame: about 345 ms on a warm start and 630 ms on a cold one (debug JIT build: 540–860 ms). 12 unit tests pass.
+- **M1 done (2026-12-01).** Home page with drive usage tiles, sidebar (Home, known folders, drives), details view (sort, resize, natural order, real shell icons and type names), back/forward/up with re-selection, breadcrumb plus typed paths with autocomplete, live updates, Explorer's hidden-file and extension settings respected. Measured on this PC (AOT build): System32 (4,690 items) 2 ms to read; 100,000 files 340 ms from click to fully shown (read about 120 ms, sort about 165 ms using cached culture sort keys); 187 MB memory with 100k files open; startup to first frame about 470 ms. 51 unit tests, plus a 16-check UI smoke test (`build.cmd -Smoke`) that drives the published app.
+  - Deviation: folders are read with .NET's `FileSystemEnumerable` (NtQueryDirectoryFile with large buffers, the same mechanism as `FindFirstFileEx`) rather than hand-written `FindFirstFileExW` calls. It's just as fast and handles long paths.
+  - Deviation: refresh is **Ctrl+R**, because F5 is reserved for "copy to other pane" (M3).
+  - Not yet: shortcuts (.lnk) to folders open in Explorer (resolving them comes with shell integration in M4); USB, network and mapped drives untested here (none attached).
 
 ### Quality gates
 - Unit tests for Core (navigation, history, sorting, session) and Shell (enumeration and file operations in temp folders).
