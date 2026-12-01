@@ -3,15 +3,14 @@ using System.Text;
 namespace Tandem.Core.Diagnostics;
 
 /// <summary>
-/// Minimal, dependency-free file logger. Writes to %LOCALAPPDATA%\Tandem\logs\tandem-YYYYMMDD.log.
-/// Logging must never crash the app, so all failures are swallowed.
+/// Minimal, dependency-free file logger. Writes to &lt;data folder&gt;\logs\tandem-YYYYMMDD.log
+/// (see <see cref="AppPaths"/>). Logging must never crash the app, so all failures are swallowed.
 /// </summary>
 public static class Log
 {
     private static readonly Lock Gate = new();
 
-    public static string Directory { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tandem", "logs");
+    public static string Directory => AppPaths.LogDirectory;
 
     public static void Info(string message) => Write("INFO", message);
 

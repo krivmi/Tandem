@@ -1,0 +1,179 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Tandem.Core.Navigation;
+using Tandem.Core.Session;
+using Tandem.Views;
+using Windows.System;
+
+namespace Tandem;
+
+/// <summary>One or two tabbed panes side by side, which one is active, and the keyboard shortcuts.</summary>
+public sealed partial class MainWindow
+{
+    private readonly List<TabbedPane> _panes = [];
+    private TabbedPane? _activePane;
+    private double _leftFraction = 0.5;
+
+    private TabbedPane ActivePane => _activePane ?? _panes[0];
+
+    private PaneView ActiveView => ActivePane.ActiveView;
+
+    private bool IsDualPane => _panes.Count == 2;
+
+    // ---------------------------------------------------------------- panes
+
+    private TabbedPane AddPane(PaneSession session)
+    {
+        var pane = new TabbedPane(session);
+        pane.Activated += SetActivePane;
+        pane.ActiveLocationChanged += () =>
+        {
+            if (pane != ActivePane) return;
+            SyncSidebarSelection();
+            UpdateStatus();
+        };
+        pane.ActiveStatusChanged += () =>
+        {
+            if (pane == ActivePane) UpdateStatus();
+        };
+        pane.SessionChanged += ScheduleSessionSave;
+        pane.LastTabCloseRequested += p =>
+        {
+            if (IsDualPane) ClosePane(p);
+        };
+        pane.SwitchPaneRequested = SwitchPane;
+
+        _panes.Add(pane);
+        PanesHost.Children.Add(pane);
+        LayoutPanes();
+        return pane;
+    }
+
+    /// <summary>Ctrl+\ or the title-bar button. The new pane opens where the active pane is.</summary>
+    private void ToggleDualPane()
+    {
+        if (IsDualPane)
+        {
+            ClosePane(_panes[1]);
+        }
+        else
+        {
+            var pane = AddPane(new PaneSession { Tabs = [ActiveView.Location] });
+            SetActivePane(pane);
+            pane.FocusContent();
+        }
+        ScheduleSessionSave();
+    }
+
+    private void ClosePane(TabbedPane pane)
+    {
+        pane.CloseAll();
+        PanesHost.Children.Remove(pane);
+        _panes.Remove(pane);
+        if (_activePane == pane) _activePane = null;
+        LayoutPanes();
+        SetActivePane(_panes[0]);
+        ActivePane.FocusContent();
+        ScheduleSessionSave();
+    }
+
+    private void SetActivePane(TabbedPane pane)
+    {
+        var changed = _activePane != pane;
+        _activePane = pane;
+        foreach (var p in _panes) p.SetHighlight(IsDualPane && p == pane);
+        if (!changed) return;
+
+        SyncSidebarSelection();
+        UpdateStatus();
+        ScheduleSessionSave();
+    }
+
+    /// <summary>Tab in a file list: move to the other pane. Returns false in single-pane mode.</summary>
+    private bool SwitchPane()
+    {
+        if (!IsDualPane) return false;
+        var other = _panes[0] == ActivePane ? _panes[1] : _panes[0];
+        SetActivePane(other);
+        other.FocusContent();
+        return true;
+    }
+
+    /// <summary>Puts panes in their columns and sizes them; the divider shows only with two panes.</summary>
+    private void LayoutPanes()
+    {
+        for (var i = 0; i < _panes.Count; i++) Grid.SetColumn(_panes[i], i * 2);
+
+        if (IsDualPane)
+        {
+            LeftColumn.Width = new GridLength(_leftFraction, GridUnitType.Star);
+            DividerColumn.Width = new GridLength(8);
+            RightColumn.Width = new GridLength(1 - _leftFraction, GridUnitType.Star);
+            PaneDivider.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            LeftColumn.Width = new GridLength(1, GridUnitType.Star);
+            DividerColumn.Width = new GridLength(0);
+            RightColumn.Width = new GridLength(0);
+            PaneDivider.Visibility = Visibility.Collapsed;
+        }
+
+        DualPaneToggle.IsChecked = IsDualPane;
+        foreach (var p in _panes) p.SetHighlight(IsDualPane && p == _activePane);
+    }
+
+    private void OnPaneDividerDragged(double delta)
+    {
+        var total = PanesHost.ActualWidth - 8;
+        if (total <= 0) return;
+        var leftWidth = LeftColumn.ActualWidth + delta;
+        _leftFraction = Math.Clamp(leftWidth / total, 0.15, 0.85);
+        LayoutPanes();
+        ScheduleSessionSave();
+    }
+
+    private void OnDualPaneToggleClick(object sender, RoutedEventArgs e) => ToggleDualPane();
+
+    // ---------------------------------------------------------------- keyboard shortcuts
+
+    /// <summary>
+    /// All shortcuts live here and act on the active pane's active tab, so two panes (and hidden
+    /// background tabs) never compete for the same key.
+    /// </summary>
+    private void RegisterShortcuts()
+    {
+        Add(VirtualKey.T, VirtualKeyModifiers.Control, () => ActivePane.NewTab(Locations.Home));
+        Add(VirtualKey.W, VirtualKeyModifiers.Control, () => ActivePane.CloseActiveTab());
+        Add(VirtualKey.F4, VirtualKeyModifiers.Control, () => ActivePane.CloseActiveTab());
+        Add(VirtualKey.T, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, () => ActivePane.ReopenClosedTab());
+        Add(VirtualKey.Tab, VirtualKeyModifiers.Control, () => ActivePane.NextTab(backwards: false));
+        Add(VirtualKey.Tab, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, () => ActivePane.NextTab(backwards: true));
+
+        // Ctrl+\ : the backslash key is OEM_5 on US layouts and OEM_102 (next to left Shift) on UK/European ones.
+        Add((VirtualKey)220, VirtualKeyModifiers.Control, ToggleDualPane);
+        Add((VirtualKey)226, VirtualKeyModifiers.Control, ToggleDualPane);
+
+        Add(VirtualKey.Left, VirtualKeyModifiers.Menu, () => _ = ActiveView.GoBackAsync());
+        Add(VirtualKey.Right, VirtualKeyModifiers.Menu, () => _ = ActiveView.GoForwardAsync());
+        Add(VirtualKey.Up, VirtualKeyModifiers.Menu, () => _ = ActiveView.GoUpAsync());
+        Add(VirtualKey.R, VirtualKeyModifiers.Control, () => _ = ActiveView.RefreshAsync());
+        Add(VirtualKey.L, VirtualKeyModifiers.Control, () => ActiveView.EditAddress());
+        Add(VirtualKey.D, VirtualKeyModifiers.Menu, () => ActiveView.EditAddress());
+
+        void Add(VirtualKey key, VirtualKeyModifiers modifiers, Action action)
+        {
+            var accelerator = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
+            accelerator.Invoked += (_, e) =>
+            {
+                e.Handled = true;
+                action();
+            };
+            Root.KeyboardAccelerators.Add(accelerator);
+        }
+
+        // Shortcuts are documented in tooltips; don't let WinUI add its own hint to the root.
+        Root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+    }
+}

@@ -7,18 +7,20 @@ using Microsoft.UI.Xaml.Media;
 using Tandem.Core.Diagnostics;
 using Tandem.Core.Formatting;
 using Tandem.Core.Navigation;
-using Tandem.Models;
 using Tandem.Services;
 using Tandem.Shell;
 using Windows.Graphics;
 
 namespace Tandem;
 
+/// <summary>
+/// The main window: title bar, sidebar, one or two tabbed panes and the status bar.
+/// Panes and keyboard shortcuts are in MainWindow.Panes.cs, session saving in MainWindow.Session.cs.
+/// </summary>
 public sealed partial class MainWindow : Window
 {
     private readonly List<NavigationViewItem> _locationItems = [];
     private readonly List<NavigationViewItem> _driveItems = [];
-    private NavigationViewItemHeader? _drivesHeader;
     private bool _syncingSidebar;
 
     public MainWindow()
@@ -30,27 +32,32 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleBar);
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         AppWindow.SetIcon("Assets\\Tandem.ico");
-        SizeAndCenter();
 
         BuildSidebar();
         DriveService.Instance.DrivesChanged += RebuildDriveItems;
 
-        Pane.LocationChanged += () => { SyncSidebarSelection(); UpdateStatus(); };
-        Pane.StatusChanged += UpdateStatus;
-        SyncSidebarSelection();
-        UpdateStatus();
+        RegisterShortcuts();
+        PaneDivider.Dragged += OnPaneDividerDragged;
+        RestoreSession();
 
-        Root.Loaded += (_, _) => CompositionTarget.Rendering += OnFirstFrame;
-    }
-
-    /// <summary>Opens a folder given on the command line. Focus can only move into the list once the window is active.</summary>
-    public async void OpenLocation(string location)
-    {
-        if (await Pane.NavigateAsync(location))
+        Root.Loaded += (_, _) =>
         {
-            // The sidebar grabs focus while the window first activates; take it back afterwards.
-            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Pane.FocusContent);
+            CompositionTarget.Rendering += OnFirstFrame;
+            UpdateCaptionButtonsInset();
+        };
+        AppWindow.Changed += OnAppWindowChanged;
+
+        // Diagnostics: TANDEM_DEBUG_FOCUS=1 logs every keyboard-focus change (used to debug UI tests).
+        if (Environment.GetEnvironmentVariable("TANDEM_DEBUG_FOCUS") == "1")
+        {
+            Microsoft.UI.Xaml.Input.FocusManager.GotFocus += (_, e) =>
+            {
+                var element = e.NewFocusedElement as FrameworkElement;
+                var name = element is null ? "" : Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(element);
+                Log.Info($"Focus -> {element?.Name}/{e.NewFocusedElement?.GetType().Name} '{name}'");
+            };
         }
+        Closed += (_, _) => SaveSessionNow();
     }
 
     // ---------------------------------------------------------------- sidebar
@@ -63,8 +70,7 @@ public sealed partial class MainWindow : Window
         foreach (var folder in KnownFolders.GetAll())
             AddLocationItem(Sidebar.MenuItems, folder.Name, folder.Path, folder.Glyph);
 
-        _drivesHeader = new NavigationViewItemHeader { Content = "Drives" };
-        Sidebar.MenuItems.Add(_drivesHeader);
+        Sidebar.MenuItems.Add(new NavigationViewItemHeader { Content = "Drives" });
         DriveService.Instance.Refresh();
         RebuildDriveItems();
     }
@@ -100,7 +106,7 @@ public sealed partial class MainWindow : Window
             {
                 item.Content = drive.Name;
                 ToolTipService.SetToolTip(item, drive.SpaceText.Length > 0 ? $"{drive.Name}\n{drive.SpaceText}" : drive.Name);
-                if (Pane.Location.StartsWith(drive.Root[..2], StringComparison.OrdinalIgnoreCase)) UpdateStatus();
+                if (ActiveView.Location.StartsWith(drive.Root[..2], StringComparison.OrdinalIgnoreCase)) UpdateStatus();
             };
         }
         SyncSidebarSelection();
@@ -112,19 +118,20 @@ public sealed partial class MainWindow : Window
     private void OnSidebarSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         if (!_syncingSidebar && args.SelectedItemContainer?.Tag is string location)
-            _ = Pane.NavigateAsync(location);
+            _ = ActiveView.NavigateAsync(location);
     }
 
     private void OnSidebarItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
         if (args.InvokedItemContainer is { Tag: string location } item && ReferenceEquals(item, Sidebar.SelectedItem))
-            _ = Pane.NavigateAsync(location);
+            _ = ActiveView.NavigateAsync(location);
     }
 
-    /// <summary>Highlights the sidebar entry that contains the current location (the deepest match wins).</summary>
+    /// <summary>Highlights the sidebar entry that contains the active pane's location (the deepest match wins).</summary>
     private void SyncSidebarSelection()
     {
-        var location = Pane.Location;
+        if (_panes.Count == 0) return;
+        var location = ActiveView.Location;
         NavigationViewItem? best = null;
         var bestLength = -1;
 
@@ -150,19 +157,21 @@ public sealed partial class MainWindow : Window
 
     private void UpdateStatus()
     {
-        if (Pane.LoadingCount is { } loading)
+        if (_panes.Count == 0) return;
+        var view = ActiveView;
+        if (view.LoadingCount is { } loading)
         {
             StatusText.Text = loading > 0 ? $"Loading… {loading:N0} items" : "Loading…";
         }
-        else if (Pane.IsHome)
+        else if (view.IsHome)
         {
             var count = DriveService.Instance.Drives.Count;
             StatusText.Text = $"{count} {(count == 1 ? "drive" : "drives")}";
         }
         else
         {
-            var text = $"{Pane.ItemCount:N0} {(Pane.ItemCount == 1 ? "item" : "items")}";
-            var selected = Pane.SelectedItems;
+            var text = $"{view.ItemCount:N0} {(view.ItemCount == 1 ? "item" : "items")}";
+            var selected = view.SelectedItems;
             if (selected.Count > 0)
             {
                 text += $"   ·   {selected.Count:N0} selected";
@@ -172,7 +181,7 @@ public sealed partial class MainWindow : Window
             StatusText.Text = text;
         }
 
-        var drive = Pane.IsHome ? null : DriveService.Instance.Find(Pane.Location);
+        var drive = view.IsHome ? null : DriveService.Instance.Find(view.Location);
         SpaceText.Text = drive is { IsReady: true }
             ? $"{drive.Entry.Letter} {SizeFormatter.Format(drive.FreeBytes)} free"
             : "";
@@ -191,6 +200,13 @@ public sealed partial class MainWindow : Window
             area.Y + (area.Height - height) / 2,
             width,
             height));
+    }
+
+    /// <summary>Keeps the dual-pane toggle clear of the minimize/maximize/close buttons at any DPI.</summary>
+    private void UpdateCaptionButtonsInset()
+    {
+        var scale = Root.XamlRoot?.RasterizationScale ?? 1.0;
+        CaptionButtonsColumn.Width = new GridLength(AppWindow.TitleBar.RightInset / scale);
     }
 
     /// <summary>Logs the time from process start to the first rendered frame.</summary>

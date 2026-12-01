@@ -17,12 +17,13 @@ using WinRT;
 namespace Tandem.Views;
 
 /// <summary>
-/// One browsing pane: toolbar, address bar and content (Home page or a folder).
-/// Owns the history and the live view of the current folder. M2 puts several of these side by side and in tabs.
+/// The view of one tab: toolbar, address bar and content (Home page or a folder).
+/// Owns the tab's history and the live view of its current folder. Keyboard shortcuts live in
+/// MainWindow, which sends them to the active pane's active tab.
 /// </summary>
 public sealed partial class PaneView : UserControl
 {
-    private enum NavigationKind { New, Back, Forward, Refresh }
+    private enum NavigationKind { New, Back, Forward, Replace }
 
     private static readonly TimeSpan SpinnerDelay = TimeSpan.FromMilliseconds(150);
 
@@ -32,6 +33,7 @@ public sealed partial class PaneView : UserControl
     private FolderWatcher? _watcher;
     private CancellationTokenSource? _loadCts;
     private int _suggestVersion;
+    private int _addressSession;
     private bool _addressUntouched;
     private long _addressOpenedAt;
     private TextBox? _addressTextBox;
@@ -44,12 +46,13 @@ public sealed partial class PaneView : UserControl
         Files.UpRequested += () => _ = GoUpAsync();
         Files.SortRequested += OnSortRequested;
         Files.SelectionChanged += () => StatusChanged?.Invoke();
+        Files.OpenInNewTabRequested += item => OpenInNewTabRequested?.Invoke(item.FullPath);
+        Files.SwitchPaneRequested = () => SwitchPaneRequested?.Invoke() ?? false;
         HomePage.LocationInvoked += location => _ = NavigateAsync(location);
 
         // Mouse back/forward buttons, even when a child already handled the click.
         AddHandler(PointerPressedEvent, new PointerEventHandler(OnPointerPressed), handledEventsToo: true);
         Unloaded += (_, _) => StopWatching();
-
 
         ShowHome();
         UpdateChrome();
@@ -71,8 +74,29 @@ public sealed partial class PaneView : UserControl
 
     public event Action? StatusChanged;
 
+    /// <summary>The user middle-clicked a folder: open it in a new tab.</summary>
+    public event Action<string>? OpenInNewTabRequested;
+
+    /// <summary>Tab pressed in the file list: switch to the other pane. Returns true if there is one.</summary>
+    public Func<bool>? SwitchPaneRequested { get; set; }
+
+    public bool CanGoBack => _history.CanGoBack;
+
     public Task<bool> NavigateAsync(string location, string? selectName = null) =>
         GoAsync(location, NavigationKind.New, selectName is null ? null : new[] { selectName });
+
+    /// <summary>
+    /// Opens a location as the tab's starting point (restored or new tabs): no Back entry to the
+    /// placeholder Home page it was created with.
+    /// </summary>
+    public Task<bool> OpenAsync(string location) => GoAsync(location, NavigationKind.Replace, null);
+
+    /// <summary>Stops watching the folder. Call when the tab is closed.</summary>
+    public void Close()
+    {
+        _loadCts?.Cancel();
+        StopWatching();
+    }
 
     public async Task GoBackAsync()
     {
@@ -126,10 +150,20 @@ public sealed partial class PaneView : UserControl
         AddressBox.UpdateLayout();
 
         // The whole path must be selected so the first keystroke replaces it.
+        _addressSession++;
         _addressUntouched = true;
         _addressOpenedAt = Environment.TickCount64;
         AddressBox.Text = IsHome ? "" : Location;
-        AddressBox.Focus(FocusState.Programmatic);
+
+        // Move focus after the current input event has finished. When this runs from a keyboard
+        // shortcut (Ctrl+L), WinUI can otherwise put focus back on the element that received
+        // the key, which closes the editor again right away.
+        var session = _addressSession;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (session == _addressSession && AddressBox.Visibility == Visibility.Visible)
+                AddressBox.Focus(FocusState.Programmatic);
+        });
     }
 
     // ---------------------------------------------------------------- navigation core
@@ -145,6 +179,7 @@ public sealed partial class PaneView : UserControl
             case NavigationKind.New: _history.Navigate(target); break;
             case NavigationKind.Back: _history.GoBack(); break;
             case NavigationKind.Forward: _history.GoForward(); break;
+            case NavigationKind.Replace: _history.ReplaceCurrent(target); break;
         }
 
         UpdateChrome();
@@ -426,11 +461,6 @@ public sealed partial class PaneView : UserControl
     private void OnUpClick(object sender, RoutedEventArgs e) => _ = GoUpAsync();
     private void OnRefreshClick(object sender, RoutedEventArgs e) => _ = RefreshAsync();
 
-    private void OnBackAccelerator(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; _ = GoBackAsync(); }
-    private void OnForwardAccelerator(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; _ = GoForwardAsync(); }
-    private void OnUpAccelerator(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; _ = GoUpAsync(); }
-    private void OnRefreshAccelerator(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; _ = RefreshAsync(); }
-    private void OnEditAddressAccelerator(KeyboardAccelerator s, KeyboardAcceleratorInvokedEventArgs e) { e.Handled = true; EditAddress(); }
 
     private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
     {
@@ -477,9 +507,17 @@ public sealed partial class PaneView : UserControl
     private async void OnAddressSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
         var text = args.ChosenSuggestion as string ?? args.QueryText;
-        FocusContent(); // before hiding the editor, so focus doesn't fall onto a column header
-        CloseAddressEditor();
+        var session = _addressSession;
+        sender.IsSuggestionListOpen = false;
+
+        // Keep focus in the editor while navigating, then hand it to the file list.
         await OpenTypedAsync(text);
+
+        // This continuation runs a moment after the navigation shows. If the user has already
+        // opened the editor again (Ctrl+L right away), leave that new session alone.
+        if (session != _addressSession) return;
+        FocusContent();
+        CloseAddressEditor();
     }
 
     private void OnAddressKeyDown(object sender, KeyRoutedEventArgs e)
@@ -526,7 +564,23 @@ public sealed partial class PaneView : UserControl
     private void OnAddressLostFocus(object sender, RoutedEventArgs e)
     {
         // Clicking a suggestion moves focus into the popup; keep the editor open for that.
-        if (!AddressBox.IsSuggestionListOpen) CloseAddressEditor();
+        if (AddressBox.IsSuggestionListOpen) return;
+
+        // Right after the editor opens, WinUI sometimes hands focus back to the element that had
+        // it before (seen when that was the empty-folder area). That is not the user leaving the
+        // editor, so take focus back instead of closing.
+        if (_addressUntouched && Environment.TickCount64 - _addressOpenedAt < 400)
+        {
+            var session = _addressSession;
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (session == _addressSession && AddressBox.Visibility == Visibility.Visible)
+                    AddressBox.Focus(FocusState.Programmatic);
+            });
+            return;
+        }
+
+        CloseAddressEditor();
     }
 
     private void CloseAddressEditor()

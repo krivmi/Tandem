@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Tandem.Views.TabbedPane"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- The frame turns accent-coloured on the active pane when two panes are open. -->
+    <Border x:Name="Frame" BorderThickness="1" CornerRadius="8" BorderBrush="Transparent">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Only the tab strip; the tab pages live in Host so background tabs stay alive. -->
+            <TabView
+                x:Name="Strip"
+                TabWidthMode="Equal"
+                CanReorderTabs="True"
+                CanDragTabs="False"
+                IsAddTabButtonVisible="True"
+                AddTabButtonClick="OnAddTabClick"
+                TabCloseRequested="OnTabCloseRequested"
+                SelectionChanged="OnStripSelectionChanged"
+                TabDragCompleted="OnTabDragCompleted" />
+
+            <Grid x:Name="Host" Grid.Row="1" />
+        </Grid>
+    </Border>
+</UserControl>

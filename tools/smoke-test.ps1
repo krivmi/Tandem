@@ -126,6 +126,11 @@ public static class Fg {
     else Send(K(vk, 0, 0), K(vk, 0, 2));
   }
 
+  /// <summary>Press a virtual key with Ctrl and Shift held.</summary>
+  public static void CtrlShift(ushort vk) {
+    Send(K(0x11, 0, 0), K(0x10, 0, 0), K(vk, 0, 0), K(vk, 0, 2), K(0x10, 0, 2), K(0x11, 0, 2));
+  }
+
   /// <summary>Type text as Unicode characters (independent of keyboard layout).</summary>
   public static void Text(string s) {
     foreach (var c in s) Send(K(0, c, 4), K(0, c, 4 | 2));
@@ -175,16 +180,36 @@ function EnsureForeground($focusElement = $null) {
 
 function PressEnter($focusElement = $null) { EnsureForeground $focusElement; [Fg]::Key(0x0D, $false) }
 function PressCtrl([char]$letter) { EnsureForeground; [Fg]::Key([uint16][char]::ToUpper($letter), $true) }
+function PressCtrlShift([char]$letter) { EnsureForeground; [Fg]::CtrlShift([uint16][char]::ToUpper($letter)) }
 function TypeAndEnter([string]$text) { EnsureForeground; [Fg]::Text($text); Start-Sleep -Milliseconds 100; [Fg]::Key(0x0D, $false) }
 
 # ---------------------------------------------------------------- run
 $exePath = (Resolve-Path $Exe).Path
 Write-Host "Tandem: $exePath"
 Write-Host "Fixture: $fixture"
-$proc = Start-Process $exePath -ArgumentList "`"$fixture`"" -PassThru
+
+# Isolated profile: the test never reads or overwrites the user's real session.
+$dataDir = "$fixture-data"
+$env:TANDEM_DATA_DIR = $dataDir
+
+function Launch([string]$folder) {
+    $script:proc = if ($folder) { Start-Process $exePath -ArgumentList "`"$folder`"" -PassThru } else { Start-Process $exePath -PassThru }
+    if (-not (WaitFor { $script:proc.Refresh(); $script:proc.MainWindowHandle -ne 0 } 15000)) { throw "Window did not appear" }
+    $script:window = $UIA::FromHandle($script:proc.MainWindowHandle)
+}
+
+function TabCount {
+    $script:window.FindAll($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, $CT::TabItem))).Count
+}
+function BreadcrumbBars {
+    @($script:window.FindAll($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($UIA::AutomationIdProperty, 'Breadcrumb'))) | ForEach-Object { $_ })
+}
+function LastCrumbOf($bar) {
+    @($bar.FindAll($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, $CT::Button))) | ForEach-Object { $_.Current.Name })[-1]
+}
+
+Launch $fixture
 try {
-    if (-not (WaitFor { $proc.Refresh(); $proc.MainWindowHandle -ne 0 } 15000)) { throw "Window did not appear" }
-    $script:window = $UIA::FromHandle($proc.MainWindowHandle)
     $fixtureName = Split-Path $fixture -Leaf
 
     Write-Host "`nListing and sorting"
@@ -211,8 +236,8 @@ try {
     $header = (FindByName 'Name' $CT::Button).Current.BoundingRectangle
     $before = DateColumnLeft
     EnsureForeground
-    [Fg]::Drag([int]$header.Right, [int]($header.Top + $header.Height / 2), [int]$header.Right + 150, [int]($header.Top + $header.Height / 2))
-    $ok = WaitFor { (DateColumnLeft) - $before -gt 100 } 2000
+    [Fg]::Drag([int]$header.Right, [int]($header.Top + $header.Height / 2), [int]$header.Right + 60, [int]($header.Top + $header.Height / 2))
+    $ok = WaitFor { (DateColumnLeft) - $before -gt 40 } 2000
     Check 'dragging a column edge resizes the visible rows' $ok "date column moved $((DateColumnLeft) - $before) px"
     Check 'dragging a column edge does not sort' ((ListNames)[0] -eq 'alpha') "first row: $((ListNames)[0])"
 
@@ -250,12 +275,58 @@ try {
     TypeAndEnter "$fixture\beta"
     $ok = WaitFor { (LastCrumb) -eq 'beta' }
     Check 'Ctrl+L, type a path, Enter' $ok "breadcrumb: $((Crumbs) -join ' > ')"
-
     PressCtrl 'L'
     Start-Sleep -Milliseconds 300
     TypeAndEnter "$fixture\does-not-exist"
     $ok = WaitFor { $null -ne (FindByName 'Folder not found') }
     Check 'a wrong path shows "Folder not found" and stays put' ($ok -and (LastCrumb) -eq 'beta')
+
+    Write-Host "`nTabs"
+    $tabsBefore = TabCount
+    PressCtrl 'T'
+    $ok = WaitFor { (TabCount) -eq $tabsBefore + 1 -and $null -ne (FindByName 'Pinned and recent' $CT::Text) }
+    Check 'Ctrl+T opens a new tab on the Home page' $ok "tabs: $(TabCount)"
+    PressCtrl 'W'
+    $ok = WaitFor { (TabCount) -eq $tabsBefore -and (LastCrumb) -eq 'beta' }
+    Check 'Ctrl+W closes it and returns to the previous tab' $ok "tabs: $(TabCount), at: $(LastCrumb)"
+    PressCtrlShift 'T'
+    $ok = WaitFor { (TabCount) -eq $tabsBefore + 1 }
+    Check 'Ctrl+Shift+T reopens the closed tab' $ok
+    PressCtrl 'W'
+    WaitFor { (TabCount) -eq $tabsBefore } | Out-Null
+
+    Write-Host "`nDual pane"
+    Invoke-Named 'Up'                                # back to the fixture folder, which has files to focus
+    WaitFor { (LastCrumb) -eq $fixtureName } | Out-Null
+    $toggle = FindByName 'Dual pane' $CT::Button
+    $toggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    $ok = WaitFor { (BreadcrumbBars).Count -eq 2 -and (LastCrumbOf (BreadcrumbBars)[1]) -eq $fixtureName }
+    Check 'the Dual pane button opens a second pane at the same folder' $ok "panes: $((BreadcrumbBars).Count)"
+
+    $leftEdge = (BreadcrumbBars)[0].Current.BoundingRectangle.Right
+    $leftRow = (ListItems)[0]                     # first List in the tree = left pane
+    EnsureForeground $leftRow
+    [Fg]::Key(0x09, $false)                      # Tab
+    $ok = WaitFor { [System.Windows.Automation.AutomationElement]::FocusedElement.Current.BoundingRectangle.Left -gt $leftEdge }
+    Check 'Tab in the file list moves to the other pane' $ok
+
+    $desktop = FindByName 'Desktop' $CT::ListItem
+    $desktop.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $ok = WaitFor { (LastCrumbOf (BreadcrumbBars)[1]) -eq 'Desktop' -and (LastCrumbOf (BreadcrumbBars)[0]) -eq $fixtureName }
+    Check 'the sidebar opens folders in the active (right) pane' $ok
+
+    Write-Host "`nSession restore"
+    $null = $proc.CloseMainWindow()
+    $ok = $proc.WaitForExit(5000)
+    Check 'closing the window exits cleanly' $ok
+    Check 'the session was saved' (Test-Path "$dataDir\session.json")
+    Launch $null
+    $ok = WaitFor { (BreadcrumbBars).Count -eq 2 -and (LastCrumbOf (BreadcrumbBars)[0]) -eq $fixtureName -and (LastCrumbOf (BreadcrumbBars)[1]) -eq 'Desktop' } 8000
+    Check 'restarting restores both panes and their folders' $ok "panes: $((BreadcrumbBars).Count)"
+    $toggle = FindByName 'Dual pane' $CT::Button
+    $toggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    $ok = WaitFor { (BreadcrumbBars).Count -eq 1 }
+    Check 'the Dual pane button closes the second pane again' $ok
 
     Write-Host "`nSidebar"
     $homeItem = FindByName 'Home' $CT::ListItem
@@ -264,9 +335,16 @@ try {
     Check 'selecting Home in the sidebar shows the drives page' $ok
 }
 finally {
-    if (-not $proc.HasExited) { Stop-Process -Id $proc.Id }
+    if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id }
+    Start-Sleep -Milliseconds 300
     (Get-Item "$fixture\hidden.txt" -Force).Attributes = 'Normal'
     Remove-Item $fixture -Recurse -Force
+    if ($script:failures -gt 0) {
+        # Keep Tandem's own log of the failed run for diagnosis.
+        Copy-Item "$dataDir\logs" "$env:TEMP\tandem-smoke-logs" -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Host "Tandem log kept in $env:TEMP\tandem-smoke-logs"
+    }
+    Remove-Item $dataDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host ""

@@ -30,12 +30,12 @@
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="m:FileItem">
                     <Grid Height="32">
-                        <!-- Widths are set from code so all rows follow the header. -->
+                        <!-- Name fills the rest; the other widths are set from code so all rows follow the header. -->
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="320" />
-                            <ColumnDefinition Width="160" />
-                            <ColumnDefinition Width="170" />
-                            <ColumnDefinition Width="96" />
+                            <ColumnDefinition Width="*" MinWidth="120" />
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="120" />
+                            <ColumnDefinition Width="90" />
                         </Grid.ColumnDefinitions>
 
                         <Grid Opacity="{x:Bind Opacity, Mode=OneWay}" Padding="0,0,12,0">
@@ -50,14 +50,21 @@
                         <TextBlock Grid.Column="1" Text="{x:Bind DateText, Mode=OneWay}" Style="{StaticResource FileDetailTextStyle}" />
                         <TextBlock Grid.Column="2" Text="{x:Bind TypeText}" Style="{StaticResource FileDetailTextStyle}" />
                         <TextBlock Grid.Column="3" Text="{x:Bind SizeText, Mode=OneWay}" Style="{StaticResource FileDetailTextStyle}"
-                                   HorizontalAlignment="Right" Margin="0,0,16,0" />
+                                   HorizontalAlignment="Right" Padding="0" Margin="0,0,12,0" />
                     </Grid>
                 </DataTemplate>
             </ListView.ItemTemplate>
         </ListView>
 
-        <TextBlock x:Name="EmptyText" Grid.Row="1" Text="This folder is empty."
-                   HorizontalAlignment="Center" Margin="0,48,0,0"
-                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
+        <!-- Shown for empty folders. Focusable, so keyboard focus (and Backspace / Tab) stays in
+             the pane instead of falling onto some button elsewhere in the window. -->
+        <ContentControl x:Name="EmptyState" Grid.Row="1" Visibility="Collapsed"
+                        IsTabStop="True" UseSystemFocusVisuals="False" Background="Transparent"
+                        HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" VerticalContentAlignment="Top"
+                        PreviewKeyDown="OnListKeyDown">
+            <TextBlock Text="This folder is empty." Margin="0,48,0,0"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </ContentControl>
     </Grid>
 </UserControl>

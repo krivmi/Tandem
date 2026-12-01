@@ -10,7 +10,8 @@ See [PLAN.md](PLAN.md) for goals, architecture and roadmap.
 |---|---|
 | M0 Skeleton | ✅ Done |
 | M1 Browsing | ✅ Done: drives, fast folder listing, details view, navigation, address bar, live updates |
-| M2 Tabs + dual pane | Next |
+| M2 Tabs + dual pane | ✅ Done: tabs per pane, second pane, session restore |
+| M3 File operations | Next |
 
 ## Requirements
 
@@ -29,11 +30,14 @@ See [PLAN.md](PLAN.md) for goals, architecture and roadmap.
 
 `build.cmd` runs `build.ps1` with a one-time execution-policy bypass. It works even when the machine's policy is `AllSigned`, and it doesn't change that policy.
 
-`Tandem.exe <folder>` opens straight into that folder.
+`Tandem.exe <folder>` opens that folder (in a new tab when a previous session is restored).
 
-Logs: `%LOCALAPPDATA%\Tandem\logs`. Folder loads slower than 100 ms are logged with timings.
+Data: `%LOCALAPPDATA%\Tandem` holds `session.json` (open panes, tabs, window position) and `logs\`.
+Folder loads slower than 100 ms are logged with timings. Set `TANDEM_DATA_DIR` to use another folder
+(the smoke test does this, so it never touches your real session). `TANDEM_DEBUG_FOCUS=1` logs every
+keyboard-focus change.
 
-## Using it (M1)
+## Using it
 
 | Action | How |
 |---|---|
@@ -42,15 +46,23 @@ Logs: `%LOCALAPPDATA%\Tandem\logs`. Folder loads slower than 100 ms are logged w
 | Refresh | Ctrl+R (F5 is reserved for "copy to other pane" in M3) |
 | Type a path | Ctrl+L, Alt+D or click empty space in the address bar. Accepts `%USERPROFILE%`, relative paths and file paths |
 | Sort | Click a column header (again to reverse) |
-| Resize a column | Drag the edge between headers |
+| Resize a column | Drag the edge between headers (Name takes the remaining width; narrow panes hide Type) |
+| New tab / close tab | Ctrl+T, + button / Ctrl+W, Ctrl+F4, × button, middle-click the tab |
+| Reopen closed tab | Ctrl+Shift+T, or right-click a tab |
+| Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab; drag tabs to reorder |
+| Open a folder in a new tab | Middle-click it |
+| Dual pane on/off | Ctrl+\ or the **Dual pane** button in the title bar (the new pane opens at the current folder) |
+| Switch pane | Tab (in the file list), or click the other pane. The active pane has an accent frame; the sidebar and status bar follow it |
+| Resize the panes | Drag the divider between them |
 
-Hidden files and file extensions follow your File Explorer settings.
+Hidden files and file extensions follow your File Explorer settings. Panes, tabs and the window
+position are saved as you go and restored at the next start.
 
 ## Layout
 
 ```
-src/Tandem.App     WinUI 3 user interface (views, models, icon cache)
-src/Tandem.Core    UI-free logic (paths, navigation history, sorting, formatting)
+src/Tandem.App     WinUI 3 user interface (window, tabbed panes, views, models, icon cache)
+src/Tandem.Core    UI-free logic (paths, history, tabs, session, sorting, formatting)
 src/Tandem.Shell   Windows interop via CsWin32 (folder reading, drives, icons, type names, watcher)
 tests/Tandem.Tests MSTest unit tests
 tools/             smoke-test.ps1 (UI test), make-icon.ps1
@@ -60,5 +72,6 @@ tools/             smoke-test.ps1 (UI test), make-icon.ps1
 
 - **Runtime code generation is off, even in Debug builds** (because of `PublishAot`). Every .NET collection or object passed to WinUI needs interop code generated at compile time. `CsWinRTAotOptimizerEnabled=true` plus `AllowUnsafeBlocks` handle this. Assign `ItemsSource` from C# rather than `{x:Bind}`, so the generator sees the concrete type. Avoid `[...]` collection expressions typed as `IReadOnlyList<T>` (warning CsWinRT1032); use arrays.
 - **WinUI objects can arrive typed as a base class.** Trimming removes the type information C#/WinRT uses to recognise many control classes. Under AOT a `ListViewItem` shows up as `SelectorItem`, and an AutoSuggestBox's inner `TextBox` as `Control`, so `is ListViewItem` or `is TextBox` silently fails. Match a base class you are sure of (`ContentControl`, `FrameworkElement`), identify elements by `Name` or `DataContext`, and convert with `obj.As<T>()`, which uses a WinRT interface query. Always test interactive features in the published build: `.\build.cmd -Smoke`.
+- **Keyboard focus needs care.** Move focus after a shortcut's key event has finished (queue it on the dispatcher); WinUI can otherwise put focus straight back. Never let focus fall onto a random button: an empty folder has its own focusable area, and column headers are not focusable. Otherwise the next Enter or Space "clicks" whatever caught the focus. `TANDEM_DEBUG_FOCUS=1` traces focus changes.
 - `EnableMsixTooling` must stay on. Without it `Tandem.pri` is not published and XAML fails to load in the published app.
 - Avoid `{x:Bind}` on `ToolTipService.ToolTip`. It crashes the XAML compiler in Windows App SDK 2.7 (error WMC9999).

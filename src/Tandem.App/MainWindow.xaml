@@ -3,7 +3,7 @@
     x:Class="Tandem.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:v="using:Tandem.Views"
+    xmlns:c="using:Tandem.Controls"
     Title="Tandem">
 
     <Window.SystemBackdrop>
@@ -17,12 +17,27 @@
             <RowDefinition Height="30" />
         </Grid.RowDefinitions>
 
-        <!-- Title bar (drag region). Caption buttons are drawn by Windows on the right. -->
-        <Grid x:Name="AppTitleBar" Grid.Row="0" Padding="16,0,0,0">
-            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <Image Source="ms-appx:///Assets/Tandem-32.png" Width="16" Height="16" />
-                <TextBlock Text="Tandem" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
-            </StackPanel>
+        <!-- Title bar: drag region, the dual-pane toggle, and room for Windows' caption buttons. -->
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition x:Name="CaptionButtonsColumn" Width="140" />
+            </Grid.ColumnDefinitions>
+            <Grid x:Name="AppTitleBar" Padding="16,0,0,0" Background="Transparent">
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Image Source="ms-appx:///Assets/Tandem-32.png" Width="16" Height="16" />
+                    <TextBlock Text="Tandem" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
+                </StackPanel>
+            </Grid>
+            <ToggleButton x:Name="DualPaneToggle" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0"
+                          Padding="10,5" Click="OnDualPaneToggleClick"
+                          ToolTipService.ToolTip="Dual pane (Ctrl+\)" AutomationProperties.Name="Dual pane">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE89A;" FontSize="14" />
+                    <TextBlock Text="Dual pane" Style="{StaticResource CaptionTextBlockStyle}" />
+                </StackPanel>
+            </ToggleButton>
         </Grid>
 
         <NavigationView
@@ -36,10 +51,20 @@
             OpenPaneLength="248"
             ItemInvoked="OnSidebarItemInvoked"
             SelectionChanged="OnSidebarSelectionChanged">
-            <v:PaneView x:Name="Pane" />
+
+            <!-- One or two panes. The middle column is the draggable divider. -->
+            <Grid x:Name="PanesHost" Padding="0,0,4,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="LeftColumn" Width="*" />
+                    <ColumnDefinition x:Name="DividerColumn" Width="0" />
+                    <ColumnDefinition x:Name="RightColumn" Width="0" />
+                </Grid.ColumnDefinitions>
+                <c:ColumnSplitter x:Name="PaneDivider" Grid.Column="1" HorizontalAlignment="Stretch" Width="8" Margin="0"
+                                  Visibility="Collapsed" AutomationProperties.Name="Resize panes" />
+            </Grid>
         </NavigationView>
 
-        <!-- Status bar -->
+        <!-- Status bar (shows the active pane) -->
         <Grid Grid.Row="2" Padding="16,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />

@@ -5,14 +5,6 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:v="using:Tandem.Views">
 
-    <UserControl.KeyboardAccelerators>
-        <KeyboardAccelerator Modifiers="Menu" Key="Left" Invoked="OnBackAccelerator" />
-        <KeyboardAccelerator Modifiers="Menu" Key="Right" Invoked="OnForwardAccelerator" />
-        <KeyboardAccelerator Modifiers="Menu" Key="Up" Invoked="OnUpAccelerator" />
-        <KeyboardAccelerator Modifiers="Control" Key="R" Invoked="OnRefreshAccelerator" />
-        <KeyboardAccelerator Modifiers="Control" Key="L" Invoked="OnEditAddressAccelerator" />
-        <KeyboardAccelerator Modifiers="Menu" Key="D" Invoked="OnEditAddressAccelerator" />
-    </UserControl.KeyboardAccelerators>
 
     <Grid>
         <Grid.RowDefinitions>
