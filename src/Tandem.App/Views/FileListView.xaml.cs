@@ -43,6 +43,7 @@ public sealed partial class FileListView : UserControl
     {
         InitializeComponent();
         BuildHeader();
+        InitializeDragDrop();
         SizeChanged += (_, e) => UpdateResponsiveColumns(e.NewSize.Width);
         // Middle-click a folder: open it in a new tab. Rows handle pointer presses themselves,
         // so listen to handled events too.
@@ -119,6 +120,13 @@ public sealed partial class FileListView : UserControl
             first ??= item;
         }
         if (first is not null) List.ScrollIntoView(first);
+    }
+
+    /// <summary>Selects exactly these names (others are deselected) and scrolls to the first.</summary>
+    public void SelectOnly(IEnumerable<string> names)
+    {
+        List.SelectedItems.Clear();
+        Select(names);
     }
 
     /// <summary>Focuses the list, or the "empty folder" area when there is nothing to focus in the list.</summary>
@@ -270,6 +278,15 @@ public sealed partial class FileListView : UserControl
             case VirtualKey.Tab when !IsDown(VirtualKey.Shift) && !IsDown(VirtualKey.Control) && !IsDown(VirtualKey.Menu):
                 // Total Commander habit. Without a second pane, Tab keeps its normal focus behaviour.
                 if (SwitchPaneRequested?.Invoke() == true) e.Handled = true;
+                break;
+            default:
+                // File commands (Ctrl+C, Delete, F2, F5, ...) only act while the file list has focus,
+                // so they never interfere with typing in the address bar.
+                if (CommandForKey(e.Key) is { } command)
+                {
+                    e.Handled = true;
+                    CommandRequested?.Invoke(command);
+                }
                 break;
         }
     }

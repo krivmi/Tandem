@@ -60,6 +60,12 @@ public sealed partial class TabbedPane : UserControl
     /// <summary>Tab pressed in a file list. Returns true if the window switched panes.</summary>
     public Func<bool>? SwitchPaneRequested { get; set; }
 
+    /// <summary>F5/F6 in one of this pane's tabs: copy or move these paths to the other pane.</summary>
+    public event Action<PaneView, IReadOnlyList<string>, bool>? TransferRequested;
+
+    /// <summary>Whether a second pane is open (the window answers).</summary>
+    public Func<bool>? HasOtherPane { get; set; }
+
     /// <summary>Accent frame for the active pane; only shown when two panes are open.</summary>
     public void SetHighlight(bool on) =>
         Frame.BorderBrush = on
@@ -218,6 +224,8 @@ public sealed partial class TabbedPane : UserControl
         };
         view.OpenInNewTabRequested += location => NewTab(location, activate: false);
         view.SwitchPaneRequested = () => SwitchPaneRequested?.Invoke() ?? false;
+        view.TransferRequested += (paths, move) => TransferRequested?.Invoke(view, paths, move);
+        view.HasOtherPane = () => HasOtherPane?.Invoke() == true;
 
         if (!Locations.IsHome(tab.Location))
             _ = view.OpenAsync(tab.Location);

@@ -27,6 +27,8 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         IconCache.Initialize(DispatcherQueue);
+        WindowHandle.Value = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        Shell.Operations.FileOperations.RunningChanged += () => DispatcherQueue.TryEnqueue(UpdateStatus);
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
@@ -182,9 +184,12 @@ public sealed partial class MainWindow : Window
         }
 
         var drive = view.IsHome ? null : DriveService.Instance.Find(view.Location);
-        SpaceText.Text = drive is { IsReady: true }
+        var space = drive is { IsReady: true }
             ? $"{drive.Entry.Letter} {SizeFormatter.Format(drive.FreeBytes)} free"
             : "";
+        var running = Shell.Operations.FileOperations.Running;
+        var operations = running > 0 ? $"{running} {(running == 1 ? "operation" : "operations")} running" : "";
+        SpaceText.Text = string.Join("   ·   ", new[] { operations, space }.Where(s => s.Length > 0));
     }
 
     // ---------------------------------------------------------------- window

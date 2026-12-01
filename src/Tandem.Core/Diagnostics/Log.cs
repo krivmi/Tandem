@@ -12,6 +12,14 @@ public static class Log
 
     public static string Directory => AppPaths.LogDirectory;
 
+    /// <summary>True when TANDEM_DEBUG=1: <see cref="Debug"/> messages are written too.</summary>
+    public static bool Verbose { get; } = Environment.GetEnvironmentVariable("TANDEM_DEBUG") == "1";
+
+    public static void Debug(string message)
+    {
+        if (Verbose) Write("DEBUG", message);
+    }
+
     public static void Info(string message) => Write("INFO", message);
 
     public static void Warn(string message) => Write("WARN", message);

@@ -43,6 +43,8 @@ public sealed partial class MainWindow
             if (IsDualPane) ClosePane(p);
         };
         pane.SwitchPaneRequested = SwitchPane;
+        pane.HasOtherPane = () => IsDualPane;
+        pane.TransferRequested += (view, paths, move) => _ = TransferToOtherPaneAsync(pane, view, paths, move);
 
         _panes.Add(pane);
         PanesHost.Children.Add(pane);
@@ -135,6 +137,42 @@ public sealed partial class MainWindow
     }
 
     private void OnDualPaneToggleClick(object sender, RoutedEventArgs e) => ToggleDualPane();
+
+    /// <summary>
+    /// F5 / F6 (Total Commander style): copy or move the selection into the other pane's folder,
+    /// after a quick confirmation. In single-pane mode F5 refreshes, as in Explorer.
+    /// </summary>
+    private async Task TransferToOtherPaneAsync(TabbedPane from, PaneView source, IReadOnlyList<string> paths, bool move)
+    {
+        if (!IsDualPane)
+        {
+            if (!move) await source.RefreshAsync();
+            return;
+        }
+        if (paths.Count == 0) return;
+
+        var target = (_panes[0] == from ? _panes[1] : _panes[0]).ActiveView;
+        if (target.IsHome)
+        {
+            source.ShowInfo("Nowhere to copy to", "Open a folder in the other pane first.");
+            return;
+        }
+
+        var verb = move ? "Move" : "Copy";
+        var what = paths.Count == 1 ? $"\"{Path.GetFileName(paths[0].TrimEnd('\\'))}\"" : $"{paths.Count} items";
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Root.XamlRoot,
+            Title = $"{verb} {what}?",
+            Content = $"To: {target.Location}",
+            PrimaryButtonText = verb,
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        var confirmed = await dialog.ShowAsync() == ContentDialogResult.Primary;
+        source.FocusContent();
+        if (confirmed) await target.TransferIntoAsync(paths, move);
+    }
 
     // ---------------------------------------------------------------- keyboard shortcuts
 

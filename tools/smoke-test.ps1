@@ -153,10 +153,24 @@ public static class Fg {
 
   /// <summary>Left-button drag in screen pixels, in small steps so the app sees real movement.</summary>
   public static void Drag(int x1, int y1, int x2, int y2) {
-    Send(M(x1, y1, 0)); System.Threading.Thread.Sleep(80);
-    Send(M(x1, y1, 0x0002)); System.Threading.Thread.Sleep(80);              // left down
-    for (int i = 1; i <= 15; i++) { Send(M(x1 + (x2 - x1) * i / 15, y1 + (y2 - y1) * i / 15, 0)); System.Threading.Thread.Sleep(20); }
+    Send(M(x1, y1, 0)); System.Threading.Thread.Sleep(100);
+    Send(M(x1, y1, 0x0002)); System.Threading.Thread.Sleep(150);             // left down, short hold
+    for (int i = 1; i <= 8; i++) { Send(M(x1 + i * 2, y1 + i, 0)); System.Threading.Thread.Sleep(25); } // cross the drag threshold gently
+    for (int i = 1; i <= 25; i++) { Send(M(x1 + (x2 - x1) * i / 25, y1 + (y2 - y1) * i / 25, 0)); System.Threading.Thread.Sleep(25); }
+    System.Threading.Thread.Sleep(300);                                         // let the target show its drop feedback
     Send(M(x2, y2, 0x0004));                                                    // left up
+  }
+
+  public static void ShiftKey(ushort vk) { Send(K(0x10, 0, 0), K(vk, 0, 0), K(vk, 0, 2), K(0x10, 0, 2)); }
+
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  public static uint ForegroundProcessId() { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); return pid; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  public static string DescribeForeground() {
+    var h = GetForegroundWindow(); var t = new System.Text.StringBuilder(256); var c = new System.Text.StringBuilder(256);
+    GetWindowText(h, t, 256); GetClassName(h, c, 256);
+    return "'" + t + "' (" + c + ", pid " + ForegroundProcessId() + ")";
   }
 
   // Windows only lets a process take the foreground right after keyboard input; a bare Alt tap counts.
@@ -172,15 +186,24 @@ public static class Fg {
 
 # Keystrokes go to whatever window is in front, so refuse to type unless Tandem is the foreground window.
 function EnsureForeground($focusElement = $null) {
-    if (-not [Fg]::Bring($proc.MainWindowHandle)) { throw "Tandem is not the foreground window; not sending keys" }
-    if ($focusElement) { $focusElement.SetFocus(); Start-Sleep -Milliseconds 150 }
-    if ([Fg]::GetForegroundWindow() -ne $proc.MainWindowHandle) { throw "Focus moved away from Tandem; not sending keys" }
+    # Windows' copy engine briefly activates its (invisible) progress window after each
+    # operation; retry for a few seconds until Tandem's own window is in front.
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt 3000) {
+        if ([Fg]::Bring($proc.MainWindowHandle)) {
+            if ($focusElement) { $focusElement.SetFocus(); Start-Sleep -Milliseconds 150 }
+            if ([Fg]::GetForegroundWindow() -eq $proc.MainWindowHandle) { return }
+        }
+        Start-Sleep -Milliseconds 150
+    }
+    throw "Tandem is not the foreground window; not sending keys. In front: $([Fg]::DescribeForeground())"
 }
 [Fg]::SetProcessDPIAware() | Out-Null   # UI Automation rectangles and the mouse then both use physical pixels
 
 function PressEnter($focusElement = $null) { EnsureForeground $focusElement; [Fg]::Key(0x0D, $false) }
 function PressCtrl([char]$letter) { EnsureForeground; [Fg]::Key([uint16][char]::ToUpper($letter), $true) }
 function PressCtrlShift([char]$letter) { EnsureForeground; [Fg]::CtrlShift([uint16][char]::ToUpper($letter)) }
+function PressKey([uint16]$vk, $focusElement = $null) { EnsureForeground $focusElement; [Fg]::Key($vk, $false) }
 function TypeAndEnter([string]$text) { EnsureForeground; [Fg]::Text($text); Start-Sleep -Milliseconds 100; [Fg]::Key(0x0D, $false) }
 
 # ---------------------------------------------------------------- run
@@ -197,6 +220,20 @@ function Launch([string]$folder) {
     if (-not (WaitFor { $script:proc.Refresh(); $script:proc.MainWindowHandle -ne 0 } 15000)) { throw "Window did not appear" }
     $script:window = $UIA::FromHandle($script:proc.MainWindowHandle)
 }
+
+function ListOf([int]$index) {
+    @($script:window.FindAll($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($UIA::AutomationIdProperty, 'List'))) | ForEach-Object { $_ })[$index]
+}
+function RowsOf($list) {
+    @($list.FindAll($Scope::Children, (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, $CT::ListItem))) | ForEach-Object { $_ })
+}
+function NamesOf($list) { @(RowsOf $list | ForEach-Object { $_.Current.Name }) }
+function SelectRow($list, [string]$name) {
+    $row = RowsOf $list | Where-Object { $_.Current.Name -eq $name } | Select-Object -First 1
+    $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    return $row
+}
+function FocusIsTextBox { [System.Windows.Automation.AutomationElement]::FocusedElement.Current.ControlType -eq $CT::Edit }
 
 function TabCount {
     $script:window.FindAll($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, $CT::TabItem))).Count
@@ -233,6 +270,7 @@ try {
         $texts = (ListItems)[0].FindAll($Scope::Children, (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, $CT::Text)))
         $texts[1].Current.BoundingRectangle.Left
     }
+    Start-Sleep -Milliseconds 300
     $header = (FindByName 'Name' $CT::Button).Current.BoundingRectangle
     $before = DateColumnLeft
     EnsureForeground
@@ -327,6 +365,71 @@ try {
     $toggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     $ok = WaitFor { (BreadcrumbBars).Count -eq 1 }
     Check 'the Dual pane button closes the second pane again' $ok
+
+    Write-Host "`nFile operations"
+    EnsureForeground (ListItems)[0]
+    PressCtrlShift 'N'
+    $ok = WaitFor { (ListNames) -contains 'New folder' -and (FocusIsTextBox) }
+    Check 'Ctrl+Shift+N creates "New folder" and starts renaming it' $ok
+    TypeAndEnter 'made-by-test'
+    $ok = WaitFor { (ListNames) -contains 'made-by-test' -and (ListNames) -notcontains 'New folder' }
+    Check 'typing a name renames the new folder' $ok "names: $((ListNames) -join ', ')"
+
+    $row = SelectRow (ListOf 0) (Shown 'big.txt')
+    PressKey 0x71 $row                               # F2
+    $ok = WaitFor { FocusIsTextBox }
+    Check 'F2 opens the rename box' $ok
+    TypeAndEnter 'large'                             # replaces the pre-selected name, keeps ".txt"
+    $ok = WaitFor { (ListNames) -contains (Shown 'large.txt') -and (ListNames) -notcontains (Shown 'big.txt') }
+    Check 'F2 renames a file and keeps its extension' $ok "names: $((ListNames) -join ', ')"
+
+    $toggle = FindByName 'Dual pane' $CT::Button
+    $toggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    WaitFor { (BreadcrumbBars).Count -eq 2 } | Out-Null
+    Start-Sleep -Milliseconds 300
+    PressCtrl 'L'                                    # the new (right) pane is active
+    Start-Sleep -Milliseconds 300
+    TypeAndEnter "$fixture\alpha"
+    WaitFor { (LastCrumbOf (BreadcrumbBars)[1]) -eq 'alpha' } | Out-Null
+
+    $row = SelectRow (ListOf 0) (Shown 'file2.txt')
+    PressKey 0x74 $row                               # F5
+    $ok = WaitFor { $null -ne (FindByName 'Copy "file2.txt"?' $CT::Text) }   # dialog titles use the real file name
+    Check 'F5 asks before copying to the other pane' $ok
+    PressEnter
+    $ok = WaitFor { (NamesOf (ListOf 1)) -contains (Shown 'file2.txt') -and (NamesOf (ListOf 0)) -contains (Shown 'file2.txt') }
+    Check 'F5 copies the selection into the other pane' $ok "right: $((NamesOf (ListOf 1)) -join ', ')"
+
+    $row = SelectRow (ListOf 0) (Shown 'file10.txt')
+    PressKey 0x75 $row                               # F6
+    WaitFor { $null -ne (FindByName 'Move "file10.txt"?' $CT::Text) } | Out-Null
+    PressEnter
+    $ok = WaitFor { (NamesOf (ListOf 1)) -contains (Shown 'file10.txt') -and (NamesOf (ListOf 0)) -notcontains (Shown 'file10.txt') }
+    Check 'F6 moves the selection into the other pane' $ok
+
+    # Wait until the F6 confirmation has fully faded out; it would swallow the mouse press.
+    WaitFor { $null -eq (FindByName 'Move "file10.txt"?' $CT::Text) } | Out-Null
+    Start-Sleep -Milliseconds 500
+    $from = (RowsOf (ListOf 0) | Where-Object { $_.Current.Name -eq (Shown 'large.txt') }).Current.BoundingRectangle
+    $to = (ListOf 1).Current.BoundingRectangle
+    EnsureForeground
+    [Fg]::Drag([int]($from.Left + 60), [int]($from.Top + $from.Height / 2), [int]($to.Left + $to.Width / 2), [int]($to.Top + $to.Height * 0.7))
+    $ok = WaitFor { (NamesOf (ListOf 1)) -contains (Shown 'large.txt') -and (NamesOf (ListOf 0)) -notcontains (Shown 'large.txt') } 6000
+    Check 'dragging a file to the other pane moves it (same drive)' $ok "left: $((NamesOf (ListOf 0)) -join ', ')"
+
+    $row = SelectRow (ListOf 0) 'made-by-test'
+    EnsureForeground $row
+    [Fg]::ShiftKey(0x2E)                             # Shift+Delete
+    # Windows asks "Are you sure you want to permanently delete...?" in a dialog of Tandem's process.
+    $asked = WaitFor { [Fg]::ForegroundProcessId() -eq $proc.Id -and [Fg]::GetForegroundWindow() -ne $proc.MainWindowHandle } 5000
+    if ($asked) { [Fg]::Key(0x0D, $false) }
+    $ok = $asked -and (WaitFor { (NamesOf (ListOf 0)) -notcontains 'made-by-test' })
+    Check 'Shift+Delete deletes permanently after Windows asks' $ok
+    Check 'the deleted folder is really gone from disk' (-not (Test-Path "$fixture\made-by-test"))
+
+    $toggle = FindByName 'Dual pane' $CT::Button
+    $toggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    WaitFor { (BreadcrumbBars).Count -eq 1 } | Out-Null
 
     Write-Host "`nSidebar"
     $homeItem = FindByName 'Home' $CT::ListItem

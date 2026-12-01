@@ -25,6 +25,7 @@
             ScrollViewer.HorizontalScrollBarVisibility="Hidden"
             ContainerContentChanging="OnContainerContentChanging"
             DoubleTapped="OnDoubleTapped"
+            RightTapped="OnListRightTapped"
             PreviewKeyDown="OnListKeyDown"
             SelectionChanged="OnSelectionChanged">
             <ListView.ItemTemplate>
@@ -62,7 +63,8 @@
                         IsTabStop="True" UseSystemFocusVisuals="False" Background="Transparent"
                         HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                         HorizontalContentAlignment="Center" VerticalContentAlignment="Top"
-                        PreviewKeyDown="OnListKeyDown">
+                        PreviewKeyDown="OnListKeyDown"
+                        RightTapped="OnListRightTapped">
             <TextBlock Text="This folder is empty." Margin="0,48,0,0"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </ContentControl>

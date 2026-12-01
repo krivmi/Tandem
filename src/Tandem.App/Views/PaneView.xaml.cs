@@ -54,6 +54,7 @@ public sealed partial class PaneView : UserControl
         AddHandler(PointerPressedEvent, new PointerEventHandler(OnPointerPressed), handledEventsToo: true);
         Unloaded += (_, _) => StopWatching();
 
+        InitializeCommands();
         ShowHome();
         UpdateChrome();
     }
@@ -252,6 +253,7 @@ public sealed partial class PaneView : UserControl
 
     private void ShowHome()
     {
+        ClearExpectations();
         StopWatching();
         _contents = null;
         ErrorBar.IsOpen = false;
@@ -263,6 +265,7 @@ public sealed partial class PaneView : UserControl
 
     private void ShowFolder(FolderContents contents, IReadOnlyList<string>? select, bool focusList)
     {
+        var previous = _contents?.Path;
         StopWatching();
         _contents = contents;
         _sort = contents.Sort;
@@ -270,9 +273,13 @@ public sealed partial class PaneView : UserControl
         HomePage.Visibility = Visibility.Collapsed;
         Files.Visibility = Visibility.Visible;
         Files.Show(contents);
+        var sameFolder = previous is not null && Tandem.Core.Navigation.Locations.AreSame(previous, contents.Path);
+        if (!sameFolder) ClearExpectations();
         if (select is { Count: > 0 }) Files.Select(select);
         if (focusList) Files.FocusList();
         StartWatching(contents);
+        ApplyExpectedSelection();
+        UpdateCommandButtons();
         StatusChanged?.Invoke();
     }
 
@@ -330,6 +337,8 @@ public sealed partial class PaneView : UserControl
             if (_contents != contents) return; // the user moved on
             if (updates is null || !contents.Apply(updates))
                 _ = RefreshAsync();
+            else
+                ApplyExpectedSelection();
             StatusChanged?.Invoke();
         });
     }
@@ -408,6 +417,7 @@ public sealed partial class PaneView : UserControl
                 : "\uE8B7";
         }
         Breadcrumb.ItemsSource = crumbs;
+        UpdateCommandButtons();
     }
 
     private void SetLoading(int? count)
