@@ -20,10 +20,12 @@ See [PLAN.md](PLAN.md) for goals, architecture and roadmap.
 ## Build and run
 
 ```powershell
-.\build.ps1            # build + run tests
-.\build.ps1 -Run       # build, then start the app
-.\build.ps1 -Publish   # NativeAOT release build -> publish\win-x64\Tandem.exe
+.\build.cmd            # build + run tests
+.\build.cmd -Run       # build, then start the app
+.\build.cmd -Publish   # NativeAOT release build -> publish\win-x64\Tandem.exe
 ```
+
+`build.cmd` runs `build.ps1` with a one-time execution-policy bypass. It works even when the machine's policy is `AllSigned`, and it doesn't change that policy.
 
 Logs: `%LOCALAPPDATA%\Tandem\logs`.
 
