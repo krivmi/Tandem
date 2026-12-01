@@ -178,3 +178,6 @@ Each milestone ends with a working, runnable app and a git commit.
 | Stack | .NET 10 + WinUI 3 + NativeAOT |
 | Startup layout | **Single pane**; dual pane via `Ctrl+\` |
 | Version control | Git, one commit per milestone |
+- **M2 in progress.**
+  - ✅ Tab model (`Tandem.Core.Tabs.TabList`): new tabs open next to the active one; closing the active tab activates its right neighbour; Ctrl+Shift+T reopens closed tabs (last 20); duplicate, close others, Ctrl+Tab cycling, drag reorder; a pane always keeps one tab. 18 unit tests.
+  - Next: tab strip UI per pane, second pane with Ctrl+\ (side by side), active-pane highlight, sidebar and status bar follow the active pane, session restore.
