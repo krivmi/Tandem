@@ -13,7 +13,8 @@ See [PLAN.md](PLAN.md) for goals, architecture and roadmap.
 | M2 Tabs + dual pane | ✅ Done: tabs per pane, second pane, session restore |
 | M3 File operations | ✅ Done: copy/move/delete/rename, F5/F6, clipboard, drag and drop |
 | M4 Shell integration | ✅ Done: Windows context menu, Properties, thumbnails/icon views, USB and network drives, folder shortcuts |
-| M5 Home / Quick Access | Next |
+| M5 Home / Quick Access | ✅ Done: pinned folders (sidebar + Home), recent files, PowerShell here |
+| M6 Polish | Next |
 
 ## Requirements
 
@@ -34,7 +35,7 @@ See [PLAN.md](PLAN.md) for goals, architecture and roadmap.
 
 `Tandem.exe <folder>` opens that folder (in a new tab when a previous session is restored).
 
-Data: `%LOCALAPPDATA%\Tandem` holds `session.json` (open panes, tabs, window position), `folder-views.json` (view and sort per folder) and `logs\`.
+Data: `%LOCALAPPDATA%\Tandem` holds `session.json` (open panes, tabs, window position), `folder-views.json` (view and sort per folder), `pinned.json` (pinned folders, in order) and `logs\`.
 Folder loads slower than 100 ms are logged with timings. Set `TANDEM_DATA_DIR` to use another folder
 (the smoke test does this, so it never touches your real session). `TANDEM_DEBUG=1` adds debug
 lines (drag and drop) to the log; `TANDEM_DEBUG_FOCUS=1` logs every keyboard-focus change.
@@ -72,6 +73,9 @@ Recycle Bin.
 | More | Toolbar buttons (a "…" menu in narrow panes) |
 | Properties | Alt+Enter, or right-click → Properties |
 | Views | View button (top right of the toolbar): Details, Medium icons, Large icons with thumbnails, and Sort by. Ctrl+Shift+6 / 3 / 2. Each folder remembers its view and sort |
+| Pin folders | Right-click a folder (or empty space for the current folder) → **Pin to sidebar**. Right-click a pinned entry in the sidebar → **Unpin from sidebar**, **Move up**, **Move down**. Desktop, Downloads, Documents, Pictures, Music and Videos start pinned and can be unpinned like any other |
+| Home | Pinned folders, drives and the 20 most recently used files (Windows' own recent list, so files opened anywhere appear). Right-click a recent file → **Open file location** |
+| PowerShell | The **>_** button in the toolbar, **Open PowerShell here** in the sidebar, or right-click empty space. Opens PowerShell 7 if installed, otherwise Windows PowerShell, in the current folder |
 | OneDrive | Each signed-in OneDrive (and synced SharePoint library) sits under Home in the sidebar. In synced folders a **Status** column shows each item's state, as in Explorer: available when online (cloud), available on this device (check), always available (filled check), sync pending, sync problem. Sort by it from the column header or View → Sort by |
 | Drives | USB drives appear and disappear by themselves. Right-click a drive for Windows' menu (Eject, Disconnect, Format, Properties). **Connect / Disconnect network drive…** at the bottom of the sidebar |
 | Shortcuts | A shortcut (.lnk) to a folder opens the folder in Tandem |

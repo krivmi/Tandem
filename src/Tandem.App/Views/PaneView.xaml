@@ -22,11 +22,18 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <!-- View (Details / icons) and Sort by. -->
-            <Button x:Name="ViewButton" Grid.Column="3" Style="{StaticResource ToolbarButtonStyle}" AllowFocusOnInteraction="False"
-                    ToolTipService.ToolTip="View and sort" AutomationProperties.Name="View">
-                <FontIcon Glyph="&#xE8A9;" FontSize="14" />
-            </Button>
+            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2">
+                <!-- PowerShell in the current folder. -->
+                <Button x:Name="TerminalButton" Style="{StaticResource ToolbarButtonStyle}" AllowFocusOnInteraction="False"
+                        ToolTipService.ToolTip="Open PowerShell here" AutomationProperties.Name="Open PowerShell here">
+                    <FontIcon Glyph="&#xE756;" FontSize="14" />
+                </Button>
+                <!-- View (Details / icons) and Sort by. -->
+                <Button x:Name="ViewButton" Style="{StaticResource ToolbarButtonStyle}" AllowFocusOnInteraction="False"
+                        ToolTipService.ToolTip="View and sort" AutomationProperties.Name="View">
+                    <FontIcon Glyph="&#xE8A9;" FontSize="14" />
+                </Button>
+            </StackPanel>
 
             <!-- File commands: buttons in wide panes, a "…" menu in narrow ones (built in code). -->
             <StackPanel x:Name="CommandButtons" Grid.Column="2" Orientation="Horizontal" Spacing="2" />

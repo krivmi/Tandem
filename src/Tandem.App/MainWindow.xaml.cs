@@ -21,6 +21,8 @@ public sealed partial class MainWindow : Window
 {
     private readonly List<NavigationViewItem> _locationItems = [];
     private readonly List<NavigationViewItem> _driveItems = [];
+    private readonly List<NavigationViewItem> _pinnedItems = [];
+    private readonly NavigationViewItemHeader _pinnedHeader = new() { Content = "Pinned" };
     private bool _syncingSidebar;
 
     public MainWindow()
@@ -80,14 +82,16 @@ public sealed partial class MainWindow : Window
         foreach (var cloud in Tandem.Shell.Files.CloudFolders.OneDrive())
             AddLocationItem(Sidebar.MenuItems, cloud.Name, cloud.Path, cloud.IsLibrary ? "" : "");
 
-        Sidebar.MenuItems.Add(new NavigationViewItemHeader { Content = "Folders" });
-        foreach (var folder in KnownFolders.GetAll())
-            AddLocationItem(Sidebar.MenuItems, folder.Name, folder.Path, folder.Glyph);
+        // Pinned folders (the standard ones until the user changes them); right-click to unpin or move.
+        Sidebar.MenuItems.Add(_pinnedHeader);
+        RebuildPinnedItems();
+        Pins.Store.Changed += RebuildPinnedItems;
 
         Sidebar.MenuItems.Add(new NavigationViewItemHeader { Content = "Drives" });
         DriveService.Instance.Refresh();
         RebuildDriveItems();
 
+        AddActionItem("Open PowerShell here", () => ActiveView.OpenPowerShell(), "\uE756");
         AddActionItem("Connect network drive…", ConnectNetworkDrive, "");
         AddActionItem("Disconnect network drive…", DisconnectNetworkDrive, "");
     }
@@ -137,12 +141,46 @@ public sealed partial class MainWindow : Window
 
     private void OnDeviceTimerTick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args) => DriveService.Instance.Refresh();
 
+    /// <summary>Puts the pinned folders between the "Pinned" and "Drives" headers, in the user's order.</summary>
+    private void RebuildPinnedItems()
+    {
+        foreach (var old in _pinnedItems)
+        {
+            Sidebar.MenuItems.Remove(old);
+            _locationItems.Remove(old);
+        }
+        _pinnedItems.Clear();
+
+        var pins = Pins.Store.Items;
+        _pinnedHeader.Visibility = pins.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var index = Sidebar.MenuItems.IndexOf(_pinnedHeader) + 1;
+        foreach (var pin in pins)
+        {
+            var item = CreateLocationItem(pin.Name, pin.Path, Pins.GlyphFor(pin.Path));
+            Sidebar.MenuItems.Insert(index++, item);
+            _pinnedItems.Add(item);
+        }
+        SyncSidebarSelection();
+    }
+
     /// <summary>Right-click a drive or folder in the sidebar: Windows' menu for it (Eject, Disconnect, Format, Properties, ...).</summary>
     private void OnSidebarItemRightTapped(object sender, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs e)
     {
         if (sender is not NavigationViewItem { Tag: string location } || Locations.IsHome(location)) return;
         e.Handled = true;
         var (x, y) = Shell.Menus.ShellContextMenu.CursorPosition();
+
+        // Tandem's own items: open in a new tab, and for pinned folders unpin / move.
+        var extras = new List<Shell.Menus.MenuExtra> { new("Open in new tab", () => ActivePane.NewTab(location)) };
+        if (_pinnedItems.Contains((NavigationViewItem)sender))
+        {
+            var pins = Pins.Store.Items;
+            var index = pins.ToList().FindIndex(p => Locations.AreSame(p.Path, location));
+            extras.Add(new("Unpin from sidebar", () => Pins.Store.Unpin(location)));
+            if (index > 0) extras.Add(new("Move up", () => Pins.Store.Move(location, -1)));
+            if (index >= 0 && index < pins.Count - 1) extras.Add(new("Move down", () => Pins.Store.Move(location, +1)));
+        }
+
         Shell.Menus.ShellContextMenu.Show(WindowHandle.Value, new[] { location }, location, x, y, extended: true, verb =>
         {
             switch (verb.ToLowerInvariant())
@@ -156,11 +194,18 @@ public sealed partial class MainWindow : Window
                 default:
                     return false;
             }
-        });
+        }, extras);
         DriveService.Instance.Refresh(); // after Eject / Disconnect
     }
 
     private NavigationViewItem AddLocationItem(IList<object> target, string name, string location, string glyph)
+    {
+        var item = CreateLocationItem(name, location, glyph);
+        target.Add(item);
+        return item;
+    }
+
+    private NavigationViewItem CreateLocationItem(string name, string location, string glyph)
     {
         var item = new NavigationViewItem
         {
@@ -170,7 +215,6 @@ public sealed partial class MainWindow : Window
         };
         ToolTipService.SetToolTip(item, Locations.IsHome(location) ? null : location);
         item.RightTapped += OnSidebarItemRightTapped;
-        target.Add(item);
         _locationItems.Add(item);
         return item;
     }

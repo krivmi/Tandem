@@ -56,6 +56,13 @@ public sealed partial class PaneView : UserControl
         };
         Files.SwitchPaneRequested = () => SwitchPaneRequested?.Invoke() ?? false;
         HomePage.LocationInvoked += location => _ = NavigateAsync(location);
+        HomePage.NewTabRequested += location => OpenInNewTabRequested?.Invoke(location);
+        HomePage.FileLocationRequested += path =>
+        {
+            if (Path.GetDirectoryName(path) is { } folder) _ = NavigateAsync(folder, Path.GetFileName(path));
+        };
+        HomePage.OpenFailed += message => ShowMessage(InfoBarSeverity.Warning, "Couldn't open", message);
+        TerminalButton.Click += (_, _) => OpenPowerShell();
 
         // Mouse back/forward buttons, even when a child already handled the click.
         AddHandler(PointerPressedEvent, new PointerEventHandler(OnPointerPressed), handledEventsToo: true);
@@ -302,6 +309,7 @@ public sealed partial class PaneView : UserControl
         HomePage.Visibility = Visibility.Visible;
         SetLoading(null);
         DriveService.Instance.Refresh();
+        HomePage.Refresh();
     }
 
     private void ShowFolder(FolderContents contents, IReadOnlyList<string>? select, bool focusList)

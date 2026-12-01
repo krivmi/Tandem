@@ -87,6 +87,28 @@ function Invoke-Named([string]$name) {
     $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
+# Picks an item in the open Win32 context menu with the keyboard (Down to it, then Enter).
+function ChooseMenuItem([string]$text) {
+    WaitFor { [Fg]::OpenMenuItems([uint32]$proc.Id) -gt 3 } 5000 | Out-Null
+    $texts = [Fg]::OpenMenuTexts([uint32]$proc.Id)
+    $index = [array]::IndexOf($texts, $text)
+    if ($index -lt 0) {
+        [Fg]::Key(0x1B, $false); Start-Sleep -Milliseconds 300; [Fg]::Key(0x1B, $false)
+        return $false
+    }
+    $presses = @($texts[0..$index] | Where-Object { $_ -ne '---' }).Count  # separators are skipped
+    for ($i = 0; $i -lt $presses; $i++) { [Fg]::Key(0x28, $false); Start-Sleep -Milliseconds 40 }
+    [Fg]::Key(0x0D, $false)
+    return $true
+}
+
+function NamedListItems([string]$name) {
+    $cond = New-Object System.Windows.Automation.AndCondition(
+        (New-Object System.Windows.Automation.PropertyCondition($UIA::NameProperty, $name)),
+        (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, $CT::ListItem)))
+    @($script:window.FindAll($Scope::Descendants, $cond) | ForEach-Object { $_ })
+}
+
 function ListItems {
     $list = FindById 'List'
     $items = $list.FindAll($Scope::Children, (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, $CT::ListItem)))
@@ -196,6 +218,7 @@ public static class Fg {
   }
 
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetMenuString(IntPtr menu, uint item, System.Text.StringBuilder text, int max, uint flags);
+  [DllImport("user32.dll")] static extern uint GetMenuState(IntPtr menu, uint item, uint flags);
 
   /// <summary>The item texts (without "&amp;" and shortcuts) of the open classic menu of process <paramref name="pid"/>.</summary>
   public static string[] OpenMenuTexts(uint pid) {
@@ -207,6 +230,7 @@ public static class Fg {
     if (menu == IntPtr.Zero) return new string[0];
     var list = new System.Collections.Generic.List<string>();
     for (int i = 0; i < GetMenuItemCount(menu); i++) {
+      if ((GetMenuState(menu, (uint)i, 0x400) & 0x800) != 0) { list.Add("---"); continue; } // separator
       var sb = new System.Text.StringBuilder(256);
       GetMenuString(menu, (uint)i, sb, 256, 0x400); // MF_BYPOSITION
       var t = sb.ToString().Replace("&", "");
@@ -400,7 +424,7 @@ try {
     Write-Host "`nTabs"
     $tabsBefore = TabCount
     PressCtrl 'T'
-    $ok = WaitFor { (TabCount) -eq $tabsBefore + 1 -and $null -ne (FindByName 'Pinned and recent' $CT::Text) }
+    $ok = WaitFor { (TabCount) -eq $tabsBefore + 1 -and $null -ne (FindByName 'Recent files' $CT::Text) }
     Check 'Ctrl+T opens a new tab on the Home page' $ok "tabs: $(TabCount)"
     PressCtrl 'W'
     $ok = WaitFor { (TabCount) -eq $tabsBefore -and (LastCrumb) -eq 'beta' }
@@ -513,6 +537,39 @@ try {
     [Fg]::Key(0x1B, $false)
     Start-Sleep -Milliseconds 400
     [Fg]::Key(0x1B, $false)
+
+    # Pin the folder from its menu: it appears in the sidebar (a second 'alpha' list item).
+    Start-Sleep -Milliseconds 300
+    EnsureForeground
+    [Fg]::RightClick([int]($target.Left + 60), [int]($target.Top + $target.Height / 2))
+    $chose = ChooseMenuItem 'Pin to sidebar'
+    $ok = $chose -and (WaitFor { (NamedListItems 'alpha').Count -eq 2 })
+    Check "'Pin to sidebar' adds the folder to the sidebar" $ok "items named alpha: $((NamedListItems 'alpha').Count)"
+    if ($ok) {
+        # Unpin it again from the sidebar entry's own menu.
+        $listLeft = (ListOf 0).Current.BoundingRectangle.Left
+        $pinned = (NamedListItems 'alpha' | Where-Object { $_.Current.BoundingRectangle.Left -lt $listLeft }).Current.BoundingRectangle
+        Start-Sleep -Milliseconds 300
+        EnsureForeground
+        [Fg]::RightClick([int]($pinned.Left + 40), [int]($pinned.Top + $pinned.Height / 2))
+        $chose = ChooseMenuItem 'Unpin from sidebar'
+        $ok = $chose -and (WaitFor { (NamedListItems 'alpha').Count -eq 1 })
+        Check "'Unpin from sidebar' removes it again" $ok "items named alpha: $((NamedListItems 'alpha').Count)"
+        $saved = Get-Content (Join-Path $dataDir 'pinned.json') -Raw -ErrorAction SilentlyContinue
+        Check 'the pins are saved' ($saved -and $saved -notmatch 'alpha' -and $saved -match 'Downloads') $saved
+    }
+
+    # The toolbar's PowerShell button starts PowerShell (a child of Tandem), which we close again.
+    Invoke-Named 'Open PowerShell here'
+    $shell = $null
+    WaitFor {
+        $script:shell = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($proc.Id)" |
+            Where-Object { $_.Name -in 'pwsh.exe', 'powershell.exe' } | Select-Object -First 1
+        $null -ne $script:shell
+    } 8000 | Out-Null
+    Check "'Open PowerShell here' starts PowerShell" ($null -ne $script:shell) ''
+    if ($script:shell) { Stop-Process -Id $script:shell.ProcessId -ErrorAction SilentlyContinue }
+    Start-Sleep -Milliseconds 500
 
     # Alt+Enter opens the Properties dialog.
     $row = SelectRow (ListOf 0) (Shown 'file2.txt')
@@ -632,8 +689,11 @@ try {
     Write-Host "`nSidebar"
     $homeItem = FindByName 'Home' $CT::ListItem
     $homeItem.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    $ok = WaitFor { $null -ne (FindByName 'Pinned and recent' $CT::Text) -and -not (FindByName 'Up' $CT::Button).Current.IsEnabled }
-    Check 'selecting Home in the sidebar shows the drives page' $ok
+    $ok = WaitFor { $null -ne (FindByName 'Recent files' $CT::Text) -and -not (FindByName 'Up' $CT::Button).Current.IsEnabled }
+    Check 'selecting Home in the sidebar shows the Home page' $ok
+    $pinnedGrid = FindByName 'Pinned folders' $CT::List
+    $cards = if ($pinnedGrid) { @($pinnedGrid.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition)).Count } else { 0 }
+    Check 'Home shows the pinned folders' ($cards -ge 1) "cards: $cards"
 }
 finally {
     if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id }

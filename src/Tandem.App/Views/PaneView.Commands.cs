@@ -99,7 +99,15 @@ public sealed partial class PaneView
         // Tandem's own commands, added to Windows' menu.
         var extras = new List<Tandem.Shell.Menus.MenuExtra>();
         if (singleFolder is not null)
+        {
             extras.Add(new("Open in new tab", () => OpenInNewTabRequested?.Invoke(singleFolder.FullPath)));
+            extras.Add(PinExtra(singleFolder.FullPath, singleFolder.Name));
+        }
+        else if (selected.Count == 0)
+        {
+            extras.Add(PinExtra(Location, null));
+            extras.Add(new("Open PowerShell here", OpenPowerShell));
+        }
         if (selected.Count > 0 && HasOtherPane?.Invoke() == true)
         {
             extras.Add(new("Copy to other pane\tF5", () => TransferRequested?.Invoke(paths, false)));
@@ -133,6 +141,19 @@ public sealed partial class PaneView
                     return false; // everything else (extensions, Open with, Send to, Properties, ...) runs as in Explorer
             }
         }, extras);
+    }
+
+    private static Tandem.Shell.Menus.MenuExtra PinExtra(string folder, string? name) =>
+        Pins.Store.IsPinned(folder)
+            ? new("Unpin from sidebar", () => Pins.Store.Unpin(folder))
+            : new("Pin to sidebar", () => Pins.Store.Pin(folder, name));
+
+    /// <summary>Opens PowerShell in this tab's folder (on Home: the user's profile folder).</summary>
+    public void OpenPowerShell()
+    {
+        var folder = IsHome ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : Location;
+        if (Tandem.Shell.Terminal.OpenPowerShell(folder) is { } error)
+            ShowMessage(InfoBarSeverity.Warning, "PowerShell", error);
     }
 
     /// <summary>Shows a short informational message above the file list.</summary>
