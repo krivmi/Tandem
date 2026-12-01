@@ -48,6 +48,12 @@ public sealed partial class PaneView : UserControl
         Files.SortRequested += OnSortRequested;
         Files.SelectionChanged += () => StatusChanged?.Invoke();
         Files.OpenInNewTabRequested += item => OpenInNewTabRequested?.Invoke(item.FullPath);
+        Files.ViewModeRequested += ApplyView;
+        ViewButton.Click += (_, _) =>
+        {
+            if (IsHome) return;
+            BuildViewMenu().ShowAt(ViewButton, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight });
+        };
         Files.SwitchPaneRequested = () => SwitchPaneRequested?.Invoke() ?? false;
         HomePage.LocationInvoked += location => _ = NavigateAsync(location);
 
@@ -237,7 +243,9 @@ public sealed partial class PaneView : UserControl
 
         var options = ReadOptions.FromExplorer();
         var hideExtensions = ExplorerSettings.HideKnownExtensions;
-        var sort = _sort;
+        // Each folder remembers its own sort order (and view), like Explorer.
+        var sort = FolderViews.For(target).Sort;
+        ThumbnailCache.Instance.CancelPending();
         ShowSpinnerSoon(cts);
 
         var timer = System.Diagnostics.Stopwatch.StartNew();
@@ -305,6 +313,7 @@ public sealed partial class PaneView : UserControl
         ErrorBar.IsOpen = false;
         HomePage.Visibility = Visibility.Collapsed;
         Files.Visibility = Visibility.Visible;
+        Files.SetViewMode(FolderViews.For(contents.Path).View);
         Files.Show(contents);
         var sameFolder = previous is not null && Tandem.Core.Navigation.Locations.AreSame(previous, contents.Path);
         if (!sameFolder) ClearExpectations();
@@ -382,14 +391,24 @@ public sealed partial class PaneView : UserControl
     private async void OnItemsInvoked(IReadOnlyList<FileItem> items)
     {
         // Several files: open each (capped, like Explorer's warning threshold). Folders: open the first.
+        string? folderToOpen = items.FirstOrDefault(i => i.IsDirectory)?.FullPath;
         foreach (var file in items.Where(i => !i.IsDirectory).Take(15))
         {
+            // A shortcut to a folder opens the folder here instead of launching Explorer.
+            if (file.Entry.Extension == ".lnk"
+                && await ShellThread.InvokeAsync(() => Shortcuts.GetTarget(file.FullPath)) is { } target
+                && await Task.Run(() => Directory.Exists(target)))
+            {
+                folderToOpen ??= target;
+                continue;
+            }
+
             if (await ShellLauncher.OpenAsync(file.FullPath) is { } error)
                 ShowMessage(InfoBarSeverity.Error, "Can't open file", error);
         }
 
-        if (items.FirstOrDefault(i => i.IsDirectory) is { } folder)
-            await NavigateAsync(folder.FullPath);
+        if (folderToOpen is not null)
+            await NavigateAsync(folderToOpen);
     }
 
     /// <summary>Address bar input: a folder opens; a file opens in its app and its folder is shown with it selected.</summary>
@@ -412,12 +431,67 @@ public sealed partial class PaneView : UserControl
 
     // ---------------------------------------------------------------- sorting
 
-    private void OnSortRequested(SortColumn column)
+    private void OnSortRequested(SortColumn column) => ApplySort(_sort.Toggle(column));
+
+    private void ApplySort(SortOrder sort)
     {
-        _sort = _sort.Toggle(column);
+        _sort = sort;
         if (_contents is null) return;
         _contents.Resort(_sort);
         Files.ShowResorted(_contents);
+        RememberView();
+    }
+
+    private void ApplyView(Tandem.Core.Session.ViewMode mode)
+    {
+        if (IsHome) return;
+        Files.SetViewMode(mode);
+        RememberView();
+    }
+
+    private void RememberView() =>
+        FolderViews.Store.Set(Location, new Tandem.Core.Session.FolderView(Files.ViewMode, _sort.Column, _sort.Descending));
+
+    /// <summary>The View menu: the three views and "Sort by" (the icon views have no column headers).</summary>
+    private MenuFlyout BuildViewMenu()
+    {
+        var menu = new MenuFlyout();
+        foreach (var (mode, label, glyph, keys) in new[]
+        {
+            (Tandem.Core.Session.ViewMode.Details, "Details", "", "Ctrl+Shift+6"),
+            (Tandem.Core.Session.ViewMode.MediumIcons, "Medium icons", "", "Ctrl+Shift+3"),
+            (Tandem.Core.Session.ViewMode.LargeIcons, "Large icons", "", "Ctrl+Shift+2"),
+        })
+        {
+            var item = new RadioMenuFlyoutItem
+            {
+                Text = label,
+                GroupName = "view",
+                IsChecked = Files.ViewMode == mode,
+                Icon = new FontIcon { Glyph = glyph },
+                KeyboardAcceleratorTextOverride = keys,
+            };
+            item.Click += (_, _) => ApplyView(mode);
+            menu.Items.Add(item);
+        }
+
+        menu.Items.Add(new MenuFlyoutSeparator());
+        var sortMenu = new MenuFlyoutSubItem { Text = "Sort by", Icon = new FontIcon { Glyph = "" } };
+        foreach (var (column, label) in new[]
+        {
+            (SortColumn.Name, "Name"), (SortColumn.DateModified, "Date modified"), (SortColumn.Type, "Type"), (SortColumn.Size, "Size"),
+        })
+        {
+            var item = new RadioMenuFlyoutItem { Text = label, GroupName = "sort", IsChecked = _sort.Column == column };
+            item.Click += (_, _) => ApplySort(_sort.Column == column ? _sort : new SortOrder(column, column is SortColumn.DateModified or SortColumn.Size));
+            sortMenu.Items.Add(item);
+        }
+        sortMenu.Items.Add(new MenuFlyoutSeparator());
+        var descending = new ToggleMenuFlyoutItem { Text = "Descending", IsChecked = _sort.Descending };
+        descending.Click += (_, _) => ApplySort(_sort with { Descending = !_sort.Descending });
+        sortMenu.Items.Add(descending);
+        menu.Items.Add(sortMenu);
+        return menu;
     }
 
     // ---------------------------------------------------------------- chrome: buttons, breadcrumb, status

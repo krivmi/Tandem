@@ -5,6 +5,71 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:m="using:Tandem.Models">
 
+    <UserControl.Resources>
+        <!-- Three views share one ListView (so selection, drag and drop, keys and menus work the
+             same everywhere); switching swaps the item template, panel and container style. -->
+        <DataTemplate x:Key="DetailsTemplate" x:DataType="m:FileItem">
+            <Grid Height="32">
+                <!-- Name fills the rest; the other widths are set from code so all rows follow the header. -->
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MinWidth="120" />
+                    <ColumnDefinition Width="130" />
+                    <ColumnDefinition Width="120" />
+                    <ColumnDefinition Width="90" />
+                </Grid.ColumnDefinitions>
+
+                <Grid Opacity="{x:Bind Opacity, Mode=OneWay}" Padding="0,0,12,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Image Source="{x:Bind Icon, Mode=OneWay}" Width="16" Height="16" Margin="0,0,10,0" />
+                    <TextBlock Grid.Column="1" Text="{x:Bind DisplayName, Mode=OneWay}"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </Grid>
+                <TextBlock Grid.Column="1" Text="{x:Bind DateText, Mode=OneWay}" Style="{StaticResource FileDetailTextStyle}" />
+                <TextBlock Grid.Column="2" Text="{x:Bind TypeText}" Style="{StaticResource FileDetailTextStyle}" />
+                <TextBlock Grid.Column="3" Text="{x:Bind SizeText, Mode=OneWay}" Style="{StaticResource FileDetailTextStyle}"
+                           HorizontalAlignment="Right" Padding="0" Margin="0,0,12,0" />
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate x:Key="MediumTileTemplate" x:DataType="m:FileItem">
+            <StackPanel Opacity="{x:Bind Opacity, Mode=OneWay}" Spacing="4" Padding="2,6,2,2">
+                <Image Source="{x:Bind LargeImage, Mode=OneWay}" Width="48" Height="48" Stretch="Uniform" />
+                <TextBlock Text="{x:Bind DisplayName, Mode=OneWay}" FontSize="12" TextAlignment="Center"
+                           TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate x:Key="LargeTileTemplate" x:DataType="m:FileItem">
+            <StackPanel Opacity="{x:Bind Opacity, Mode=OneWay}" Spacing="6" Padding="4,8,4,4">
+                <Image Source="{x:Bind LargeImage, Mode=OneWay}" Width="96" Height="96" Stretch="Uniform" />
+                <TextBlock Text="{x:Bind DisplayName, Mode=OneWay}" TextAlignment="Center"
+                           TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+        </DataTemplate>
+
+        <ItemsPanelTemplate x:Key="DetailsPanel">
+            <ItemsStackPanel />
+        </ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="MediumPanel">
+            <ItemsWrapGrid Orientation="Horizontal" ItemWidth="100" ItemHeight="108" Margin="8,4,0,0" />
+        </ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="LargePanel">
+            <ItemsWrapGrid Orientation="Horizontal" ItemWidth="140" ItemHeight="164" Margin="8,4,0,0" />
+        </ItemsPanelTemplate>
+
+        <Style x:Key="TileItemStyle" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Margin" Value="2" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Top" />
+        </Style>
+    </UserControl.Resources>
+
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="34" />
@@ -21,41 +86,15 @@
             SelectionMode="Extended"
             IsMultiSelectCheckBoxEnabled="False"
             ItemContainerStyle="{StaticResource FileRowStyle}"
+            ItemTemplate="{StaticResource DetailsTemplate}"
+            ItemsPanel="{StaticResource DetailsPanel}"
             ScrollViewer.HorizontalScrollMode="Disabled"
             ScrollViewer.HorizontalScrollBarVisibility="Hidden"
             ContainerContentChanging="OnContainerContentChanging"
             DoubleTapped="OnDoubleTapped"
             RightTapped="OnListRightTapped"
             PreviewKeyDown="OnListKeyDown"
-            SelectionChanged="OnSelectionChanged">
-            <ListView.ItemTemplate>
-                <DataTemplate x:DataType="m:FileItem">
-                    <Grid Height="32">
-                        <!-- Name fills the rest; the other widths are set from code so all rows follow the header. -->
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" MinWidth="120" />
-                            <ColumnDefinition Width="130" />
-                            <ColumnDefinition Width="120" />
-                            <ColumnDefinition Width="90" />
-                        </Grid.ColumnDefinitions>
-
-                        <Grid Opacity="{x:Bind Opacity, Mode=OneWay}" Padding="0,0,12,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Image Source="{x:Bind Icon, Mode=OneWay}" Width="16" Height="16" Margin="0,0,10,0" />
-                            <TextBlock Grid.Column="1" Text="{x:Bind DisplayName, Mode=OneWay}"
-                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                        </Grid>
-                        <TextBlock Grid.Column="1" Text="{x:Bind DateText, Mode=OneWay}" Style="{StaticResource FileDetailTextStyle}" />
-                        <TextBlock Grid.Column="2" Text="{x:Bind TypeText}" Style="{StaticResource FileDetailTextStyle}" />
-                        <TextBlock Grid.Column="3" Text="{x:Bind SizeText, Mode=OneWay}" Style="{StaticResource FileDetailTextStyle}"
-                                   HorizontalAlignment="Right" Padding="0" Margin="0,0,12,0" />
-                    </Grid>
-                </DataTemplate>
-            </ListView.ItemTemplate>
-        </ListView>
+            SelectionChanged="OnSelectionChanged" />
 
         <!-- Rubber-band selection rectangle (drawn over the list, never takes clicks). -->
         <Canvas x:Name="MarqueeLayer" Grid.Row="1" IsHitTestVisible="False">

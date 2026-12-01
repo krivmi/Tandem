@@ -77,7 +77,53 @@ public sealed partial class PaneView
             case FileCommand.CopyToOtherPane or FileCommand.MoveToOtherPane:
                 TransferRequested?.Invoke(paths, command == FileCommand.MoveToOtherPane);
                 break;
+            case FileCommand.Properties:
+                Tandem.Shell.Menus.ShellContextMenu.InvokeVerb(Owner, paths, Location, "properties");
+                break;
+            case FileCommand.WindowsMenu:
+                ShowWindowsMenu(selected, paths);
+                break;
         }
+    }
+
+    /// <summary>
+    /// Windows' full context menu for the selection (or the folder background). Verbs that need
+    /// Tandem's own handling are intercepted: opening folders navigates here instead of launching
+    /// Explorer, and rename / delete / paste / new folder use Tandem's versions.
+    /// </summary>
+    private void ShowWindowsMenu(IReadOnlyList<FileItem> selected, IReadOnlyList<string> paths)
+    {
+        var (x, y) = Files.MenuAnchor;
+        var extended = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        var singleFolder = selected is [{ IsDirectory: true } folder] ? folder : null;
+
+        Tandem.Shell.Menus.ShellContextMenu.Show(Owner, paths, Location, x, y, extended, verb =>
+        {
+            switch (verb.ToLowerInvariant())
+            {
+                case "open" or "explore" when singleFolder is not null:
+                    _ = NavigateAsync(singleFolder.FullPath);
+                    return true;
+                case "opennewwindow" or "opennewtab" or "opennewprocess" when singleFolder is not null:
+                    OpenInNewTabRequested?.Invoke(singleFolder.FullPath);
+                    return true;
+                case "rename" when selected is [var item]:
+                    BeginRename(item);
+                    return true;
+                case "delete" when selected.Count > 0:
+                    _ = DeleteAsync(selected, permanently: false);
+                    return true;
+                case "paste" when selected.Count == 0:
+                    _ = PasteAsync();
+                    return true;
+                case "newfolder":
+                    _ = NewFolderAsync();
+                    return true;
+                default:
+                    return false; // everything else (extensions, Open with, Send to, Properties, ...) runs as in Explorer
+            }
+        });
     }
 
     /// <summary>Shows a short informational message above the file list.</summary>

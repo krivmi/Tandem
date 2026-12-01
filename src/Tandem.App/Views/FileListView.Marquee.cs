@@ -28,7 +28,6 @@ public sealed partial class FileListView
     private double _marqueeStartContentY; // same point, in "content" coordinates (stable while scrolling)
     private Point _marqueeLast;
     private List<FileItem> _marqueeBase = [];
-    private (int First, int Last)? _marqueeRange;
     private DispatcherQueueTimer? _autoScroll;
     private ScrollViewer? _scroller;
 
@@ -52,7 +51,7 @@ public sealed partial class FileListView
         _marqueeStart = point.Position;
         _marqueeLast = point.Position;
         _marqueeStartContentY = point.Position.Y - PanelOffsetY();
-        _marqueeRange = null;
+        _marqueeSignature = null;
         _marqueeShown = false;
         _marqueeActive = List.CapturePointer(e.Pointer);
         List.Focus(FocusState.Pointer);
@@ -108,33 +107,44 @@ public sealed partial class FileListView
         Marquee.Height = Math.Max(1, bottom - top);
         Marquee.Visibility = Visibility.Visible;
 
-        // Rows covered, in content coordinates (unclamped, so off-screen rows count too).
-        var contentTop = Math.Min(_marqueeStartContentY, _marqueeLast.Y - offset);
-        var contentBottom = Math.Max(_marqueeStartContentY, _marqueeLast.Y - offset);
-        SelectRows(contentTop, contentBottom);
+        // Items covered, in content coordinates (unclamped, so off-screen items count too).
+        var panelX = PanelOffset().X;
+        SelectCovered(new Rect(
+            new Point(Math.Min(_marqueeStart.X, _marqueeLast.X) - panelX, Math.Min(_marqueeStartContentY, _marqueeLast.Y - offset)),
+            new Point(Math.Max(_marqueeStart.X, _marqueeLast.X) - panelX, Math.Max(_marqueeStartContentY, _marqueeLast.Y - offset))));
     }
 
-    private void SelectRows(double contentTop, double contentBottom)
+    private string? _marqueeSignature;
+
+    /// <summary>Selects the items whose cells intersect a rectangle (content coordinates), plus the Ctrl base selection.</summary>
+    private void SelectCovered(Rect area)
     {
         var count = _bound?.Count ?? 0;
-        var (firstRowY, pitch) = RowGeometry();
-        (int, int)? range = null;
-        if (count > 0 && pitch > 0)
+        var g = Geometry();
+        var ranges = new List<(int First, int Last)>();
+        if (count > 0 && area.Bottom >= g.Y0)
         {
-            var first = (int)Math.Floor((contentTop - firstRowY) / pitch);
-            var last = (int)Math.Floor((contentBottom - firstRowY) / pitch);
-            first = Math.Max(first, 0);
-            last = Math.Min(last, count - 1);
-            if (first <= last && contentBottom >= firstRowY) range = (first, last);
+            var row0 = Math.Max(0, (int)Math.Floor((area.Top - g.Y0) / g.H));
+            var row1 = (int)Math.Floor((area.Bottom - g.Y0) / g.H);
+            var col0 = g.Cols == 1 ? 0 : Math.Max(0, (int)Math.Floor((area.Left - g.X0) / g.W));
+            var col1 = g.Cols == 1 ? 0 : Math.Min(g.Cols - 1, (int)Math.Floor((area.Right - g.X0) / g.W));
+            for (var row = row0; row <= row1 && col0 <= col1; row++)
+            {
+                var first = row * g.Cols + col0;
+                var last = Math.Min(row * g.Cols + col1, count - 1);
+                if (first > last || first >= count) break;
+                ranges.Add((first, last));
+            }
         }
 
-        if (range == _marqueeRange) return;
-        _marqueeRange = range;
+        var signature = string.Join(";", ranges);
+        if (signature == _marqueeSignature) return;
+        _marqueeSignature = signature;
 
         List.SelectedItems.Clear();
         foreach (var item in _marqueeBase) List.SelectedItems.Add(item);
-        if (range is var (from, to))
-            List.SelectRange(new ItemIndexRange(from, (uint)(to - from + 1)));
+        foreach (var (first, last) in ranges)
+            List.SelectRange(new ItemIndexRange(first, (uint)(last - first + 1)));
     }
 
     // ---------------------------------------------------------------- auto-scroll
@@ -176,21 +186,54 @@ public sealed partial class FileListView
 
     // ---------------------------------------------------------------- geometry
 
-    /// <summary>The item whose row is at a point in list coordinates, or null (empty space).</summary>
+    /// <summary>The item at a point in list coordinates (row in Details, tile in the icon views), or null.</summary>
     private FileItem? ItemAt(Point position)
     {
         if (_bound is not { Count: > 0 } items) return null;
-        var (firstRowY, pitch) = RowGeometry();
-        var index = (int)Math.Floor((position.Y - PanelOffsetY() - firstRowY) / pitch);
-        return index >= 0 && index < items.Count ? items[index] : null;
+        var g = Geometry();
+        var offset = PanelOffset();
+        var row = (int)Math.Floor((position.Y - offset.Y - g.Y0) / g.H);
+        var col = g.Cols == 1 ? 0 : (int)Math.Floor((position.X - offset.X - g.X0) / g.W);
+        if (row < 0 || col < 0 || col >= g.Cols) return null;
+        var index = row * g.Cols + col;
+        return index < items.Count ? items[index] : null;
     }
 
     /// <summary>
-    /// Where the items panel's top is, in list coordinates (it moves up as the list scrolls).
-    /// "Content Y" = list Y minus this, which stays fixed for a given row while scrolling.
+    /// Where the items panel's top-left is, in list coordinates (it moves up as the list scrolls).
+    /// "Content" coordinates = list coordinates minus this; they stay fixed for an item while scrolling.
     /// </summary>
-    private double PanelOffsetY() =>
-        List.ItemsPanelRoot is { } panel ? panel.TransformToVisual(List).TransformPoint(new Point(0, 0)).Y : 0;
+    private Point PanelOffset() =>
+        List.ItemsPanelRoot is { } panel ? panel.TransformToVisual(List).TransformPoint(new Point(0, 0)) : new Point(0, 0);
+
+    private double PanelOffsetY() => PanelOffset().Y;
+
+    /// <summary>
+    /// The item layout in panel coordinates: origin of item 0, cell size and items per row. Details
+    /// is one column of fixed-height rows; the icon views are a grid of fixed-size tiles.
+    /// </summary>
+    private (double X0, double Y0, double W, double H, int Cols) Geometry()
+    {
+        if (_viewMode == Tandem.Core.Session.ViewMode.Details)
+        {
+            var (firstRowY, pitch) = RowGeometry();
+            return (0, firstRowY, double.MaxValue, pitch, 1);
+        }
+
+        var (w, h) = TileSize(_viewMode);
+        var panel = List.ItemsPanelRoot;
+        var cols = Math.Max(1, (int)Math.Floor((panel?.ActualWidth ?? w) / w));
+        if (panel is not null && _bound is { } items)
+        {
+            for (var i = 0; i < items.Count; i++)
+            {
+                if (List.ContainerFromIndex(i) is not UIElement container) continue;
+                var p = container.TransformToVisual(panel).TransformPoint(new Point(0, 0));
+                return (p.X - TileMargin - i % cols * w, p.Y - TileMargin - i / cols * h, w, h, cols);
+            }
+        }
+        return (0, 0, w, h, cols);
+    }
 
     /// <summary>Top of row 0 and the row-to-row distance, in panel coordinates, measured from live rows.</summary>
     private (double FirstRowY, double Pitch) RowGeometry()

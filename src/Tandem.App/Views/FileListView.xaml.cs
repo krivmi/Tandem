@@ -253,8 +253,8 @@ public sealed partial class FileListView : UserControl
     private void OnContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
         if (args.InRecycleQueue) return;
-        if (args.ItemContainer.ContentTemplateRoot is Grid row) ApplyWidths(row);
-        if (args.Item is FileItem item) IconCache.Instance.Request(item);
+        if (_viewMode == Tandem.Core.Session.ViewMode.Details && args.ItemContainer.ContentTemplateRoot is Grid row) ApplyWidths(row);
+        PrepareContainer(args);
     }
 
     private void OnDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
@@ -267,9 +267,18 @@ public sealed partial class FileListView : UserControl
     {
         switch (e.Key)
         {
+            case VirtualKey.Enter when IsDown(VirtualKey.Menu):
+                CommandRequested?.Invoke(FileCommand.Properties); // Alt+Enter
+                e.Handled = true;
+                break;
             case VirtualKey.Enter:
                 var selected = SelectedItems;
                 if (selected.Count > 0) ItemsInvoked?.Invoke(selected);
+                e.Handled = true;
+                break;
+            case VirtualKey.Application:
+            case VirtualKey.F10 when IsDown(VirtualKey.Shift):
+                ShowMenuFromKeyboard();
                 e.Handled = true;
                 break;
             case VirtualKey.Back:
@@ -281,6 +290,12 @@ public sealed partial class FileListView : UserControl
                 if (SwitchPaneRequested?.Invoke() == true) e.Handled = true;
                 break;
             default:
+                if (IsDown(VirtualKey.Control) && IsDown(VirtualKey.Shift) && ViewForKey(e.Key) is { } view)
+                {
+                    e.Handled = true;
+                    ViewModeRequested?.Invoke(view);
+                    break;
+                }
                 // File commands (Ctrl+C, Delete, F2, F5, ...) only act while the file list has focus,
                 // so they never interfere with typing in the address bar.
                 if (CommandForKey(e.Key) is { } command)

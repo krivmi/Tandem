@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Tandem.Core.Navigation;
 using Tandem.Core.Session;
+using Tandem.Services;
 using Tandem.Views;
 using Windows.System;
 
@@ -36,6 +37,9 @@ public sealed partial class MainWindow
         _locationCheckTimer.Tick += (_, _) =>
         {
             foreach (var pane in _panes.ToList()) _ = pane.ActiveView.CheckLocationAsync();
+            // Cheap (no disk access): catches drives that come and go without a device message,
+            // such as network drives mapped from the command line.
+            DriveService.Instance.RefreshIfChanged();
         };
         _locationCheckTimer.Start();
     }

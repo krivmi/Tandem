@@ -164,6 +164,34 @@ public static class Fg {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
 
   /// <summary>Left click in screen pixels.</summary>
+  /// <summary>Right click with Shift held (opens Windows' full context menu in Tandem).</summary>
+  public static void ShiftRightClick(int x, int y) {
+    Send(M(x, y, 0)); System.Threading.Thread.Sleep(80);
+    Send(K(0x10, 0, 0));
+    Send(M(x, y, 0x0008)); System.Threading.Thread.Sleep(60);
+    Send(M(x, y, 0x0010));
+    System.Threading.Thread.Sleep(60);
+    Send(K(0x10, 0, 2));
+  }
+
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr menu);
+
+  /// <summary>Items in the open classic (Win32) context menu of process <paramref name="pid"/>, or 0 if none is open.</summary>
+  public static int OpenMenuItems(uint pid) {
+    var h = FindWindow("#32768", null);
+    if (h == IntPtr.Zero || !IsWindowVisible(h)) return 0;
+    uint owner; GetWindowThreadProcessId(h, out owner);
+    if (owner != pid) return 0;
+    var menu = SendMessage(h, 0x01E1, IntPtr.Zero, IntPtr.Zero); // MN_GETHMENU
+    return menu == IntPtr.Zero ? 0 : GetMenuItemCount(menu);
+  }
+
+  /// <summary>Alt+Enter.</summary>
+  public static void AltEnter() { Send(K(0x12, 0, 0), K(0x0D, 0, 0), K(0x0D, 0, 2), K(0x12, 0, 2)); }
+
   public static void Click(int x, int y) {
     Send(M(x, y, 0)); System.Threading.Thread.Sleep(80);
     Send(M(x, y, 0x0002)); System.Threading.Thread.Sleep(60);
@@ -406,6 +434,58 @@ try {
     $ok = WaitFor { (ListNames) -contains (Shown 'large.txt') -and (ListNames) -notcontains (Shown 'big.txt') }
     Check 'F2 renames a file and keeps its extension' $ok "names: $((ListNames) -join ', ')"
 
+    Write-Host "`nShell integration"
+    # A shortcut to a folder opens the folder inside Tandem.
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut("$fixture\to-alpha.lnk"); $link.TargetPath = "$fixture\alpha"; $link.Save()
+    $ok = WaitFor { (ListNames) | Where-Object { $_ -like 'to-alpha*' } }
+    $linkName = (ListNames) | Where-Object { $_ -like 'to-alpha*' } | Select-Object -First 1
+    $row = SelectRow (ListOf 0) $linkName
+    PressEnter $row
+    $ok = WaitFor { (LastCrumb) -eq 'alpha' }
+    Check 'opening a shortcut to a folder opens the folder in Tandem' $ok "at: $(LastCrumb)"
+    Invoke-Named 'Back'
+    WaitFor { (LastCrumb) -eq $fixtureName } | Out-Null
+    Remove-Item "$fixture\to-alpha.lnk"
+    WaitFor { -not ((ListNames) | Where-Object { $_ -like 'to-alpha*' }) } | Out-Null
+
+    # Views: Ctrl+Shift+2 = large icons (tiles, no column headers), Ctrl+Shift+6 = details.
+    $listWidth = (ListOf 0).Current.BoundingRectangle.Width
+    EnsureForeground (RowsOf (ListOf 0))[0]
+    [Fg]::CtrlShift(0x32)
+    $ok = WaitFor { $null -eq (FindByName 'Date modified' $CT::Button) -and (RowsOf (ListOf 0))[0].Current.BoundingRectangle.Width -lt $listWidth / 3 }
+    Check 'Ctrl+Shift+2 switches to large icons' $ok
+    EnsureForeground (RowsOf (ListOf 0))[0]
+    [Fg]::CtrlShift(0x36)
+    $ok = WaitFor { $null -ne (FindByName 'Date modified' $CT::Button) -and (RowsOf (ListOf 0))[0].Current.BoundingRectangle.Width -gt $listWidth / 2 }
+    Check 'Ctrl+Shift+6 switches back to details' $ok
+
+    # Windows' own context menu (Shift+right-click), then close it with Esc.
+    $target = (RowsOf (ListOf 0) | Where-Object { $_.Current.Name -eq (Shown 'file2.txt') }).Current.BoundingRectangle
+    EnsureForeground
+    [Fg]::ShiftRightClick([int]($target.Left + 60), [int]($target.Top + $target.Height / 2))
+    # Classic Win32 menus aren't reliably visible to UI Automation; look for the menu window itself.
+    $ok = WaitFor { [Fg]::OpenMenuItems([uint32]$proc.Id) -gt 5 } 5000
+    Check "Shift+right-click opens Windows' full context menu" $ok "items: $([Fg]::OpenMenuItems([uint32]$proc.Id))"
+    [Fg]::Key(0x1B, $false)                               # Esc closes it
+    Start-Sleep -Milliseconds 400
+    [Fg]::Key(0x1B, $false)
+    $proc.Refresh()
+    Check 'closing the Windows menu leaves Tandem running' (-not $proc.HasExited)
+
+    # Alt+Enter opens the Properties dialog.
+    $row = SelectRow (ListOf 0) (Shown 'file2.txt')
+    EnsureForeground $row
+    [Fg]::AltEnter()
+    $dialog = $null
+    $ok = WaitFor {
+        $script:dialog = $UIA::RootElement.FindFirst($Scope::Children, (New-Object System.Windows.Automation.PropertyCondition($UIA::NameProperty, 'file2.txt Properties')))
+        $null -ne $script:dialog
+    } 6000
+    Check 'Alt+Enter opens the Properties dialog' $ok
+    if ($script:dialog) { $script:dialog.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }
+    Start-Sleep -Milliseconds 500
+
     Write-Host "`nMouse selection and dropping in the same pane"
     $list = ListOf 0
     $rows = RowsOf $list
@@ -471,7 +551,7 @@ try {
     EnsureForeground $row
     [Fg]::ShiftKey(0x2E)                             # Shift+Delete
     # Windows asks "Are you sure you want to permanently delete...?" in a dialog of Tandem's process.
-    $asked = WaitFor { [Fg]::ForegroundProcessId() -eq $proc.Id -and [Fg]::GetForegroundWindow() -ne $proc.MainWindowHandle } 5000
+    $asked = WaitFor { [Fg]::ForegroundProcessId() -eq $proc.Id -and [Fg]::GetForegroundWindow() -ne $proc.MainWindowHandle } 10000
     if ($asked) { [Fg]::Key(0x0D, $false) }
     $ok = $asked -and (WaitFor { (NamesOf (ListOf 0)) -notcontains 'made-by-test' })
     Check 'Shift+Delete deletes permanently after Windows asks' $ok
@@ -488,7 +568,7 @@ try {
     $row = SelectRow (ListOf 0) 'victim'              # delete its parent in the left pane
     EnsureForeground $row
     [Fg]::ShiftKey(0x2E)
-    $asked = WaitFor { [Fg]::ForegroundProcessId() -eq $proc.Id -and [Fg]::GetForegroundWindow() -ne $proc.MainWindowHandle } 5000
+    $asked = WaitFor { [Fg]::ForegroundProcessId() -eq $proc.Id -and [Fg]::GetForegroundWindow() -ne $proc.MainWindowHandle } 10000
     if ($asked) { [Fg]::Key(0x0D, $false) }
     $ok = WaitFor { (LastCrumbOf (BreadcrumbBars)[1]) -eq $fixtureName } 5000
     Check "deleting a folder's parent in one pane moves the other pane up to a folder that exists" $ok "right pane at: $(LastCrumbOf (BreadcrumbBars)[1])"

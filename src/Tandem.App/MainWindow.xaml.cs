@@ -27,8 +27,12 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         IconCache.Initialize(DispatcherQueue);
+        ThumbnailCache.Initialize(DispatcherQueue);
         WindowHandle.Value = WinRT.Interop.WindowNative.GetWindowHandle(this);
         Shell.Operations.FileOperations.RunningChanged += () => DispatcherQueue.TryEnqueue(UpdateStatus);
+        Shell.Interop.WindowHooks.Install(WindowHandle.Value);
+        Shell.Interop.WindowHooks.DevicesChanged += OnDevicesChanged;
+        Activated += (_, _) => DriveService.Instance.RefreshIfChanged();
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
@@ -60,7 +64,11 @@ public sealed partial class MainWindow : Window
                 Log.Info($"Focus -> {element?.Name}/{e.NewFocusedElement?.GetType().Name} '{name}'");
             };
         }
-        Closed += (_, _) => SaveSessionNow();
+        Closed += (_, _) =>
+        {
+            SaveSessionNow();
+            FolderViews.Store.SaveNow();
+        };
     }
 
     // ---------------------------------------------------------------- sidebar
@@ -76,6 +84,77 @@ public sealed partial class MainWindow : Window
         Sidebar.MenuItems.Add(new NavigationViewItemHeader { Content = "Drives" });
         DriveService.Instance.Refresh();
         RebuildDriveItems();
+
+        AddActionItem("Connect network drive…", ConnectNetworkDrive, "");
+        AddActionItem("Disconnect network drive…", DisconnectNetworkDrive, "");
+    }
+
+    private const string ActionTag = "action:";
+    private readonly Dictionary<string, Action> _sidebarActions = [];
+
+    /// <summary>A sidebar footer entry that runs something instead of opening a location.</summary>
+    private void AddActionItem(string name, Action action, string glyph)
+    {
+        var tag = ActionTag + name;
+        _sidebarActions[tag] = action;
+        Sidebar.FooterMenuItems.Add(new NavigationViewItem
+        {
+            Content = name,
+            Tag = tag,
+            Icon = new FontIcon { Glyph = glyph },
+            SelectsOnInvoked = false,
+        });
+    }
+
+    private void ConnectNetworkDrive()
+    {
+        if (Shell.Drives.NetworkDrives.ShowConnectDialog(WindowHandle.Value)) DriveService.Instance.Refresh();
+    }
+
+    private void DisconnectNetworkDrive()
+    {
+        if (Shell.Drives.NetworkDrives.ShowDisconnectDialog(WindowHandle.Value)) DriveService.Instance.Refresh();
+    }
+
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _deviceTimer;
+
+    /// <summary>
+    /// Windows sends several device messages for one USB stick; refresh once, half a second
+    /// after the last one (the volume label is readable by then).
+    /// </summary>
+    private void OnDevicesChanged()
+    {
+        _deviceTimer ??= DispatcherQueue.CreateTimer();
+        _deviceTimer.Interval = TimeSpan.FromMilliseconds(500);
+        _deviceTimer.IsRepeating = false;
+        _deviceTimer.Tick -= OnDeviceTimerTick;
+        _deviceTimer.Tick += OnDeviceTimerTick;
+        _deviceTimer.Start();
+    }
+
+    private void OnDeviceTimerTick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args) => DriveService.Instance.Refresh();
+
+    /// <summary>Right-click a drive or folder in the sidebar: Windows' menu for it (Eject, Disconnect, Format, Properties, ...).</summary>
+    private void OnSidebarItemRightTapped(object sender, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs e)
+    {
+        if (sender is not NavigationViewItem { Tag: string location } || Locations.IsHome(location)) return;
+        e.Handled = true;
+        var (x, y) = Shell.Menus.ShellContextMenu.CursorPosition();
+        Shell.Menus.ShellContextMenu.Show(WindowHandle.Value, new[] { location }, location, x, y, extended: false, verb =>
+        {
+            switch (verb.ToLowerInvariant())
+            {
+                case "open" or "explore":
+                    _ = ActiveView.NavigateAsync(location);
+                    return true;
+                case "opennewwindow" or "opennewtab" or "opennewprocess":
+                    ActivePane.NewTab(location);
+                    return true;
+                default:
+                    return false;
+            }
+        });
+        DriveService.Instance.Refresh(); // after Eject / Disconnect
     }
 
     private NavigationViewItem AddLocationItem(IList<object> target, string name, string location, string glyph)
@@ -87,6 +166,7 @@ public sealed partial class MainWindow : Window
             Icon = new FontIcon { Glyph = glyph },
         };
         ToolTipService.SetToolTip(item, Locations.IsHome(location) ? null : location);
+        item.RightTapped += OnSidebarItemRightTapped;
         target.Add(item);
         _locationItems.Add(item);
         return item;
@@ -120,12 +200,17 @@ public sealed partial class MainWindow : Window
     // handles that case: e.g. clicking "Downloads" while in Downloads\sub goes back to Downloads.
     private void OnSidebarSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        if (!_syncingSidebar && args.SelectedItemContainer?.Tag is string location)
+        if (!_syncingSidebar && args.SelectedItemContainer?.Tag is string location && !location.StartsWith(ActionTag, StringComparison.Ordinal))
             _ = ActiveView.NavigateAsync(location);
     }
 
     private void OnSidebarItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
+        if (args.InvokedItemContainer?.Tag is string tag && _sidebarActions.TryGetValue(tag, out var action))
+        {
+            action();
+            return;
+        }
         if (args.InvokedItemContainer is { Tag: string location } item && ReferenceEquals(item, Sidebar.SelectedItem))
             _ = ActiveView.NavigateAsync(location);
     }

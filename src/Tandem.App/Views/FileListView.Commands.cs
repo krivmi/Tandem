@@ -60,8 +60,38 @@ public sealed partial class FileListView
             List.SelectedItems.Add(item);
         }
 
-        BuildMenu().ShowAt((FrameworkElement)sender, new FlyoutShowOptions { Position = e.GetPosition((UIElement)sender) });
         e.Handled = true;
+        MenuAnchor = Tandem.Shell.Menus.ShellContextMenu.CursorPosition();
+
+        Tandem.Core.Diagnostics.Log.Debug($"Right-tap: item={item?.Name} shift={IsDown(VirtualKey.Shift)} at {MenuAnchor}");
+        // Shift+right-click goes straight to Windows' full menu, as in Explorer.
+        if (IsDown(VirtualKey.Shift))
+        {
+            CommandRequested?.Invoke(FileCommand.WindowsMenu);
+            return;
+        }
+        BuildMenu().ShowAt((FrameworkElement)sender, new FlyoutShowOptions { Position = e.GetPosition((UIElement)sender) });
+    }
+
+    /// <summary>Where Windows' menu should open, in screen pixels: at the mouse, or at the selected row for the keyboard.</summary>
+    public (int X, int Y) MenuAnchor { get; private set; }
+
+    /// <summary>Context-menu key or Shift+F10: Tandem's menu at the selected row (or the top of the list).</summary>
+    private void ShowMenuFromKeyboard()
+    {
+        var anchor = (SelectedItems.FirstOrDefault() is { } item ? List.ContainerFromItem(item) as FrameworkElement : null)
+            ?? (FrameworkElement)(EmptyState.Visibility == Visibility.Visible ? EmptyState : List);
+        var local = new Windows.Foundation.Point(24, Math.Min(anchor.ActualHeight, 32));
+        MenuAnchor = ToScreen(anchor, local);
+        BuildMenu().ShowAt(anchor, new FlyoutShowOptions { Position = local });
+    }
+
+    /// <summary>A point in an element to screen pixels (XAML is in DIPs relative to the window's client area).</summary>
+    private (int X, int Y) ToScreen(UIElement element, Windows.Foundation.Point point)
+    {
+        var client = element.TransformToVisual(null).TransformPoint(point);
+        var scale = XamlRoot?.RasterizationScale ?? 1.0;
+        return Tandem.Shell.Menus.ShellContextMenu.ClientToScreen(Services.WindowHandle.Value, (int)(client.X * scale), (int)(client.Y * scale));
     }
 
     private MenuFlyout BuildMenu()
@@ -91,6 +121,7 @@ public sealed partial class FileListView
             Add(menu, "Delete", "", FileCommand.Delete, "Del");
             menu.Items.Add(new MenuFlyoutSeparator());
             Add(menu, selected.Count == 1 ? "Copy path" : "Copy paths", "", FileCommand.CopyPath, "Ctrl+Shift+C");
+            Add(menu, "Properties", "", FileCommand.Properties, "Alt+Enter");
         }
         else
         {
@@ -98,7 +129,10 @@ public sealed partial class FileListView
             Add(menu, "New folder", "", FileCommand.NewFolder, "Ctrl+Shift+N");
             menu.Items.Add(new MenuFlyoutSeparator());
             Add(menu, "Copy folder path", "", FileCommand.CopyPath, "Ctrl+Shift+C");
+            Add(menu, "Properties", "", FileCommand.Properties, "Alt+Enter");
         }
+        menu.Items.Add(new MenuFlyoutSeparator());
+        Add(menu, "More options", "", FileCommand.WindowsMenu, "Shift+right-click");
         return menu;
     }
 

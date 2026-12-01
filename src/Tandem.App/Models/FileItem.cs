@@ -45,8 +45,29 @@ public sealed partial class FileItem : ObservableObject
     public ImageSource? Icon
     {
         get => _icon;
-        set => Set(ref _icon, value);
+        set
+        {
+            if (Set(ref _icon, value)) OnPropertyChanged(nameof(LargeImage));
+        }
     }
+
+    private ImageSource? _thumbnail;
+
+    /// <summary>Thumbnail for the icon views (set by ThumbnailCache).</summary>
+    public ImageSource? Thumbnail
+    {
+        get => _thumbnail;
+        set
+        {
+            if (Set(ref _thumbnail, value)) OnPropertyChanged(nameof(LargeImage));
+        }
+    }
+
+    /// <summary>Which thumbnail (path, size, date) <see cref="Thumbnail"/> is or will be.</summary>
+    public string? ThumbnailKey { get; set; }
+
+    /// <summary>What the icon views draw: the thumbnail, or the small icon until it arrives.</summary>
+    public ImageSource? LargeImage => _thumbnail ?? _icon;
 
     /// <summary>Replaces the data after a live change (size, date, attributes) and refreshes the row.</summary>
     public void Update(FileEntry entry)

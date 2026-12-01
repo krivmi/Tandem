@@ -15,4 +15,8 @@ public enum FileCommand
     CopyPath,
     CopyToOtherPane,
     MoveToOtherPane,
+    Properties,
+
+    /// <summary>Windows' full right-click menu ("Show more options").</summary>
+    WindowsMenu,
 }

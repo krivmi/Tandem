@@ -13,6 +13,8 @@ public static class AppPaths
 
     public static string SessionFile => Path.Combine(DataDirectory, "session.json");
 
+    public static string FolderViewsFile => Path.Combine(DataDirectory, "folder-views.json");
+
     private static string ResolveDataDirectory()
     {
         var overridden = Environment.GetEnvironmentVariable("TANDEM_DATA_DIR");

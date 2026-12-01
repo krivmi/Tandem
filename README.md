@@ -12,7 +12,8 @@ See [PLAN.md](PLAN.md) for goals, architecture and roadmap.
 | M1 Browsing | ✅ Done: drives, fast folder listing, details view, navigation, address bar, live updates |
 | M2 Tabs + dual pane | ✅ Done: tabs per pane, second pane, session restore |
 | M3 File operations | ✅ Done: copy/move/delete/rename, F5/F6, clipboard, drag and drop |
-| M4 Shell integration | Next |
+| M4 Shell integration | ✅ Done: Windows context menu, Properties, thumbnails/icon views, USB and network drives, folder shortcuts |
+| M5 Home / Quick Access | Next |
 
 ## Requirements
 
@@ -33,7 +34,7 @@ See [PLAN.md](PLAN.md) for goals, architecture and roadmap.
 
 `Tandem.exe <folder>` opens that folder (in a new tab when a previous session is restored).
 
-Data: `%LOCALAPPDATA%\Tandem` holds `session.json` (open panes, tabs, window position) and `logs\`.
+Data: `%LOCALAPPDATA%\Tandem` holds `session.json` (open panes, tabs, window position), `folder-views.json` (view and sort per folder) and `logs\`.
 Folder loads slower than 100 ms are logged with timings. Set `TANDEM_DATA_DIR` to use another folder
 (the smoke test does this, so it never touches your real session). `TANDEM_DEBUG=1` adds debug
 lines (drag and drop) to the log; `TANDEM_DEBUG_FOCUS=1` logs every keyboard-focus change.
@@ -68,6 +69,11 @@ Recycle Bin.
 | Delete | Del → Recycle Bin (no question, like Explorer); Shift+Del → permanently, after Windows asks. Where there is no Recycle Bin, Windows warns first |
 | Copy path | Ctrl+Shift+C |
 | More | Right-click a file or empty space; toolbar buttons (a "…" menu in narrow panes) |
+| Windows' full menu | **More options** at the bottom of the right-click menu, or Shift+right-click. All extensions (7-Zip, Git, VS Code, Open with, Send to, New) |
+| Properties | Alt+Enter, or right-click → Properties |
+| Views | View button (top right of the toolbar): Details, Medium icons, Large icons with thumbnails, and Sort by. Ctrl+Shift+6 / 3 / 2. Each folder remembers its view and sort |
+| Drives | USB drives appear and disappear by themselves. Right-click a drive for Windows' menu (Eject, Disconnect, Format, Properties). **Connect / Disconnect network drive…** at the bottom of the sidebar |
+| Shortcuts | A shortcut (.lnk) to a folder opens the folder in Tandem |
 
 Copying, moving and deleting use Windows' own copy engine: the same progress window, conflict
 dialogs ("Replace or skip"), Recycle Bin and administrator prompts as File Explorer.
@@ -92,5 +98,6 @@ tools/             smoke-test.ps1 (UI test), make-icon.ps1
 - **Never let an exception escape a native callback.** Handlers for windowing events such as `AppWindow.Changed` are called from native code; an exception there kills the process instantly and skips the app's global handler (this was the minimize crash). Wrap such handlers in try/catch.
 - **Keyboard focus needs care.** Move focus after a shortcut's key event has finished (queue it on the dispatcher); WinUI can otherwise put focus straight back. Never let focus fall onto a random button: an empty folder has its own focusable area, and column headers are not focusable. Otherwise the next Enter or Space "clicks" whatever caught the focus. `TANDEM_DEBUG_FOCUS=1` traces focus changes.
 - **COM under AOT:** shell interfaces (`IFileOperation`, `IShellItem`) are declared with `[GeneratedComInterface]`, so .NET generates the COM glue at compile time. Method order must match the Windows SDK header exactly. Everything uses only the reverse-direction (Windows calling .NET) marshalling the generator supports; prefer `nint` for odd return types.
+- **Win32 menus and device messages:** Windows' context menu needs window messages forwarded to it while open (its "Open with", "Send to" and "New" submenus fill themselves in that way). `WindowHooks` subclasses the main window (`SetWindowSubclass` with an `[UnmanagedCallersOnly]` callback) for that and for `WM_DEVICECHANGE`. Classic Win32 menus are not reliably visible to UI Automation, so the smoke test finds the menu window (`#32768`) directly.
 - `EnableMsixTooling` must stay on. Without it `Tandem.pri` is not published and XAML fails to load in the published app.
 - Avoid `{x:Bind}` on `ToolTipService.ToolTip`. It crashes the XAML compiler in Windows App SDK 2.7 (error WMC9999).
