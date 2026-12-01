@@ -13,6 +13,7 @@ namespace Tandem.Shell.Interop;
 public static unsafe partial class WindowHooks
 {
     private const uint WM_DEVICECHANGE = 0x0219;
+    private const uint WM_CLIPBOARDUPDATE = 0x031D;
     private const uint WM_INITMENUPOPUP = 0x0117;
     private const uint WM_DRAWITEM = 0x002B;
     private const uint WM_MEASUREITEM = 0x002C;
@@ -27,12 +28,17 @@ public static unsafe partial class WindowHooks
     /// <summary>Raised (on the UI thread) when Windows reports a device change, e.g. a USB drive.</summary>
     public static event Action? DevicesChanged;
 
+    /// <summary>Raised (on the UI thread) after anything changes the clipboard, in any app.</summary>
+    public static event Action? ClipboardChanged;
+
     public static void Install(nint hwnd)
     {
         if (_hwnd != 0) return;
         _hwnd = hwnd;
         if (!SetWindowSubclass(hwnd, &SubclassProc, 1, 0))
             Log.Warn("Could not hook the window's messages: Windows context submenus and device notifications won't work");
+        if (!AddClipboardFormatListener(hwnd))
+            Log.Warn("Could not listen to clipboard changes: cut files won't be shown faded");
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -57,6 +63,10 @@ public static unsafe partial class WindowHooks
             {
                 DevicesChanged?.Invoke();
             }
+            else if (msg == WM_CLIPBOARDUPDATE)
+            {
+                ClipboardChanged?.Invoke();
+            }
         }
         catch (Exception ex)
         {
@@ -68,6 +78,10 @@ public static unsafe partial class WindowHooks
     [LibraryImport("comctl32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetWindowSubclass(nint hWnd, delegate* unmanaged[Stdcall]<nint, uint, nint, nint, nuint, nuint, nint> pfnSubclass, nuint uIdSubclass, nuint dwRefData);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AddClipboardFormatListener(nint hwnd);
 
     [LibraryImport("comctl32.dll")]
     private static partial nint DefSubclassProc(nint hWnd, uint uMsg, nint wParam, nint lParam);

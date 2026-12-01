@@ -51,6 +51,8 @@ public sealed partial class FileListView : UserControl
         InitializeDragDrop();
         InitializeMarquee();
         SizeChanged += (_, e) => UpdateResponsiveColumns(e.NewSize.Width);
+        Loaded += (_, _) => CutFiles.Changed += UpdateCutItems;
+        Unloaded += (_, _) => CutFiles.Changed -= UpdateCutItems;
         // Middle-click a folder: open it in a new tab. Rows handle pointer presses themselves,
         // so listen to handled events too.
         List.AddHandler(PointerPressedEvent, new PointerEventHandler(OnListPointerPressed), handledEventsToo: true);
@@ -108,6 +110,13 @@ public sealed partial class FileListView : UserControl
     }
 
     private void OnItemsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => UpdateEmptyText();
+
+    /// <summary>Files were cut (or the clipboard changed): fade or restore their icons.</summary>
+    private void UpdateCutItems()
+    {
+        if (_bound is null) return;
+        foreach (var item in _bound) item.IsCut = CutFiles.Contains(item.FullPath);
+    }
 
     private void UpdateEmptyText()
     {

@@ -94,18 +94,43 @@ public static class CloudFolders
         }
     }
 
-    private static string[] ReadRoots()
+    /// <summary>
+    /// Every cloud folder to list with the drives: OneDrive first (with its synced libraries), then
+    /// the other providers registered with Windows (Synology Drive, Dropbox, ...), by the name
+    /// they registered, as Explorer shows them.
+    /// </summary>
+    public static IReadOnlyList<CloudFolder> All()
     {
-        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<CloudFolder>(OneDrive());
+        var seen = new HashSet<string>(result.Select(f => f.Path.TrimEnd('\\')), StringComparer.OrdinalIgnoreCase);
+        foreach (var root in RegisteredRoots())
+        {
+            if (seen.Add(root.Path.TrimEnd('\\')) && Directory.Exists(root.Path)) result.Add(root);
+        }
+        return result;
+    }
+
+    /// <summary>Sync roots registered for the current user (SyncRootManager), with their display names.</summary>
+    private static List<CloudFolder> RegisteredRoots()
+    {
+        var result = new List<CloudFolder>();
         try
         {
+            var mySid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
             using var manager = Registry.LocalMachine.OpenSubKey(SyncRootManager);
             foreach (var id in manager?.GetSubKeyNames() ?? [])
             {
-                using var users = manager!.OpenSubKey(id + @"\UserSyncRoots");
+                using var root = manager!.OpenSubKey(id);
+                using var users = root?.OpenSubKey("UserSyncRoots");
                 foreach (var sid in users?.GetValueNames() ?? [])
                 {
-                    if (users!.GetValue(sid) is string path && path.Length > 3) roots.Add(path.TrimEnd('\\'));
+                    if (mySid is not null && !string.Equals(sid, mySid, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (users!.GetValue(sid) is not string path || path.Length <= 3) continue;
+                    // A plain name, or "@dll,-id" (a resource string): then the folder's own name.
+                    var name = root!.GetValue("DisplayNameResource") as string;
+                    if (string.IsNullOrWhiteSpace(name) || name.StartsWith('@'))
+                        name = System.IO.Path.GetFileName(path.TrimEnd('\\'));
+                    result.Add(new CloudFolder(name, path.TrimEnd('\\'), false));
                 }
             }
         }
@@ -113,6 +138,13 @@ public static class CloudFolders
         {
             Log.Warn($"Couldn't read the cloud sync roots: {ex.Message}");
         }
+        return result;
+    }
+
+    private static string[] ReadRoots()
+    {
+        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var root in RegisteredRoots()) roots.Add(root.Path);
         foreach (var folder in OneDrive()) roots.Add(folder.Path.TrimEnd('\\'));
         return [.. roots];
     }

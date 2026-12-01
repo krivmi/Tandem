@@ -21,7 +21,22 @@ public sealed partial class FileItem : ObservableObject
         Entry = entry;
         _hideKnownExtension = hideKnownExtension;
         IconKey = IconExtractor.GetCacheKey(entry.FullPath, entry.Extension, entry.IsDirectory, entry.Attributes);
+        _isCut = Tandem.Services.CutFiles.Contains(entry.FullPath);
     }
+
+    private bool _isCut;
+
+    /// <summary>On the clipboard as "cut": the icon is drawn faded, like in Explorer, until it's pasted.</summary>
+    public bool IsCut
+    {
+        get => _isCut;
+        set
+        {
+            if (Set(ref _isCut, value)) OnPropertyChanged(nameof(IconOpacity));
+        }
+    }
+
+    public double IconOpacity => _isCut ? 0.4 : 1.0;
 
     public FileEntry Entry { get; private set; }
 

@@ -75,9 +75,11 @@ Recycle Bin.
 | Views | View button (top right of the toolbar): Details, Medium icons, Large icons with thumbnails, and Sort by. Ctrl+Shift+6 / 3 / 2. Each folder remembers its view and sort |
 | Pin folders | Right-click a folder (or empty space for the current folder) → **Pin to sidebar**. Right-click a pinned entry in the sidebar → **Unpin from sidebar**, **Move up**, **Move down**. Desktop, Downloads, Documents, Pictures, Music and Videos start pinned and can be unpinned like any other |
 | Home | Pinned folders, drives and the 20 most recently used files (Windows' own recent list, so files opened anywhere appear). Right-click a recent file → **Open file location** |
-| PowerShell | The **>_** button in the toolbar, **Open PowerShell here** in the sidebar, or right-click empty space. Opens PowerShell 7 if installed, otherwise Windows PowerShell, in the current folder |
-| OneDrive | Each signed-in OneDrive (and synced SharePoint library) sits under Home in the sidebar. In synced folders a **Status** column shows each item's state, as in Explorer: available when online (cloud), available on this device (check), always available (filled check), sync pending, sync problem. Sort by it from the column header or View → Sort by |
-| Drives | USB drives appear and disappear by themselves. Right-click a drive for Windows' menu (Eject, Disconnect, Format, Properties). **Connect / Disconnect network drive…** at the bottom of the sidebar |
+| PowerShell | The **>_** button in the toolbar, or right-click empty space → **Open PowerShell here**. Opens PowerShell 7 if installed, otherwise Windows PowerShell, in the current folder |
+| OneDrive | Each signed-in OneDrive (and synced SharePoint library) is listed under **Drives** in the sidebar, after the drives, together with other synced folders (Synology Drive, Dropbox, ...). In synced folders a **Status** column shows each item's state, as in Explorer: available when online (cloud), available on this device (check), always available (filled check), sync pending, sync problem. Sort by it from the column header or View → Sort by |
+| Drives | USB drives appear and disappear by themselves. Right-click a drive for Windows' menu (Eject, Disconnect, Format, Properties). **Connect / Disconnect network drives** in Settings |
+| Settings | The gear in the title bar (Ctrl+,): network drives, version and data folder. Esc or Back closes it |
+| Cut | Cut files (Ctrl+X, the menu, or Cut in Explorer) show faded icons until they are pasted or the clipboard changes |
 | Shortcuts | A shortcut (.lnk) to a folder opens the folder in Tandem |
 
 Copying, moving and deleting use Windows' own copy engine: the same progress window, conflict

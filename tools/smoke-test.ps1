@@ -694,6 +694,19 @@ try {
     $pinnedGrid = FindByName 'Pinned folders' $CT::List
     $cards = if ($pinnedGrid) { @($pinnedGrid.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition)).Count } else { 0 }
     Check 'Home shows the pinned folders' ($cards -ge 1) "cards: $cards"
+    $items = @($script:window.FindAll($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, $CT::ListItem))) | ForEach-Object { $_ })
+    Check 'Home is the first sidebar entry' ($items.Count -gt 0 -and $items[0].Current.Name -eq 'Home') "first: $($items[0].Current.Name)"
+    Check 'no network-drive entries in the sidebar any more' ($null -eq (FindByName 'Connect network drive…' $CT::ListItem))
+
+    Write-Host "`nSettings"
+    $settings = FindByName 'Settings' $CT::Button
+    $settings.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    $ok = WaitFor { $null -ne (FindByName 'Connect network drive' $CT::Button) }
+    Check 'the Settings button opens Settings (network drives)' $ok
+    EnsureForeground (FindByName 'Close settings' $CT::Button)
+    [Fg]::Key(0x1B, $false)
+    $ok = WaitFor { $null -eq (FindByName 'Connect network drive' $CT::Button) }
+    Check 'Esc closes Settings' $ok
 }
 finally {
     if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id }

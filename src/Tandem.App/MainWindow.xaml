@@ -4,6 +4,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:c="using:Tandem.Controls"
+    xmlns:v="using:Tandem.Views"
     Title="Tandem">
 
     <Window.SystemBackdrop>
@@ -30,7 +31,8 @@
                     <TextBlock Text="Tandem" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
                 </StackPanel>
             </Grid>
-            <ToggleButton x:Name="DualPaneToggle" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0"
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="0,0,8,0" VerticalAlignment="Center">
+            <ToggleButton x:Name="DualPaneToggle" VerticalAlignment="Center"
                           Padding="10,5" Click="OnDualPaneToggleClick" AllowFocusOnInteraction="False"
                           ToolTipService.ToolTip="Dual pane (Ctrl+\)" AutomationProperties.Name="Dual pane">
                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -38,6 +40,13 @@
                     <TextBlock Text="Dual pane" Style="{StaticResource CaptionTextBlockStyle}" />
                 </StackPanel>
             </ToggleButton>
+            <!-- Settings page: network drives and, later, Tandem's own options. -->
+            <ToggleButton x:Name="SettingsButton" VerticalAlignment="Center" Padding="10,5" Click="OnSettingsClick"
+                          AllowFocusOnInteraction="False" ToolTipService.ToolTip="Settings (Ctrl+,)"
+                          AutomationProperties.Name="Settings">
+                <FontIcon Glyph="&#xE713;" FontSize="14" />
+            </ToggleButton>
+            </StackPanel>
         </Grid>
 
         <NavigationView
@@ -63,6 +72,9 @@
                                   Visibility="Collapsed" AutomationProperties.Name="Resize panes" />
             </Grid>
         </NavigationView>
+
+        <!-- Settings (title bar gear) covers the sidebar and panes while open. -->
+        <v:SettingsView x:Name="Settings" Grid.Row="1" Visibility="Collapsed" KeyDown="OnSettingsKeyDown" />
 
         <!-- Status bar (shows the active pane) -->
         <Grid Grid.Row="2" Padding="16,0">

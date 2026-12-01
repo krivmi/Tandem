@@ -34,6 +34,15 @@ public sealed partial class MainWindow : Window
         Shell.Operations.FileOperations.RunningChanged += () => DispatcherQueue.TryEnqueue(UpdateStatus);
         Shell.Interop.WindowHooks.Install(WindowHandle.Value);
         Shell.Interop.WindowHooks.DevicesChanged += OnDevicesChanged;
+        // Cut files are drawn faded until pasted; the clipboard can change in any app.
+        Shell.Interop.WindowHooks.ClipboardChanged += () => DispatcherQueue.TryEnqueue(CutFiles.Refresh);
+        CutFiles.Refresh();
+        Settings.CloseRequested += CloseSettings;
+        Settings.OpenFolderRequested += folder =>
+        {
+            CloseSettings();
+            ActivePane.NewTab(folder);
+        };
         Activated += (_, _) => DriveService.Instance.RefreshIfChanged();
 
         ExtendsContentIntoTitleBar = true;
@@ -73,14 +82,43 @@ public sealed partial class MainWindow : Window
         };
     }
 
+    // ---------------------------------------------------------------- settings
+
+    private void OnSettingsClick(object sender, RoutedEventArgs e)
+    {
+        if (Settings.Visibility == Visibility.Visible) CloseSettings();
+        else OpenSettings();
+    }
+
+    /// <summary>Shows the Settings page over the sidebar and panes (Esc or Back closes it).</summary>
+    private void OpenSettings()
+    {
+        Settings.Visibility = Visibility.Visible;
+        SettingsButton.IsChecked = true;
+        DispatcherQueue.TryEnqueue(Settings.FocusPage);
+    }
+
+    private void CloseSettings()
+    {
+        if (Settings.Visibility != Visibility.Visible) return;
+        Settings.Visibility = Visibility.Collapsed;
+        SettingsButton.IsChecked = false;
+        DispatcherQueue.TryEnqueue(() => ActiveView.FocusContent());
+    }
+
+    private void OnSettingsKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key != Windows.System.VirtualKey.Escape) return;
+        e.Handled = true;
+        CloseSettings();
+    }
+
     // ---------------------------------------------------------------- sidebar
 
     private void BuildSidebar()
     {
+        // Home on its own at the top, then the user's pins, then drives and cloud folders.
         AddLocationItem(Sidebar.MenuItems, "Home", Locations.Home, "");
-        // OneDrive accounts right under Home, as in Explorer (cloud; a synced SharePoint library: library).
-        foreach (var cloud in Tandem.Shell.Files.CloudFolders.OneDrive())
-            AddLocationItem(Sidebar.MenuItems, cloud.Name, cloud.Path, cloud.IsLibrary ? "" : "");
 
         // Pinned folders (the standard ones until the user changes them); right-click to unpin or move.
         Sidebar.MenuItems.Add(_pinnedHeader);
@@ -90,37 +128,6 @@ public sealed partial class MainWindow : Window
         Sidebar.MenuItems.Add(new NavigationViewItemHeader { Content = "Drives" });
         DriveService.Instance.Refresh();
         RebuildDriveItems();
-
-        AddActionItem("Open PowerShell here", () => ActiveView.OpenPowerShell(), "\uE756");
-        AddActionItem("Connect network drive…", ConnectNetworkDrive, "");
-        AddActionItem("Disconnect network drive…", DisconnectNetworkDrive, "");
-    }
-
-    private const string ActionTag = "action:";
-    private readonly Dictionary<string, Action> _sidebarActions = [];
-
-    /// <summary>A sidebar footer entry that runs something instead of opening a location.</summary>
-    private void AddActionItem(string name, Action action, string glyph)
-    {
-        var tag = ActionTag + name;
-        _sidebarActions[tag] = action;
-        Sidebar.FooterMenuItems.Add(new NavigationViewItem
-        {
-            Content = name,
-            Tag = tag,
-            Icon = new FontIcon { Glyph = glyph },
-            SelectsOnInvoked = false,
-        });
-    }
-
-    private void ConnectNetworkDrive()
-    {
-        if (Shell.Drives.NetworkDrives.ShowConnectDialog(WindowHandle.Value)) DriveService.Instance.Refresh();
-    }
-
-    private void DisconnectNetworkDrive()
-    {
-        if (Shell.Drives.NetworkDrives.ShowDisconnectDialog(WindowHandle.Value)) DriveService.Instance.Refresh();
     }
 
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _deviceTimer;
@@ -239,6 +246,10 @@ public sealed partial class MainWindow : Window
                 if (ActiveView.Location.StartsWith(drive.Root[..2], StringComparison.OrdinalIgnoreCase)) UpdateStatus();
             };
         }
+
+        // OneDrive, Synology Drive and other synced folders belong with the drives.
+        foreach (var cloud in Tandem.Shell.Files.CloudFolders.All())
+            _driveItems.Add(AddLocationItem(Sidebar.MenuItems, cloud.Name, cloud.Path, cloud.IsLibrary ? "\uE8F1" : "\uE753"));
         SyncSidebarSelection();
     }
 
@@ -247,17 +258,16 @@ public sealed partial class MainWindow : Window
     // handles that case: e.g. clicking "Downloads" while in Downloads\sub goes back to Downloads.
     private void OnSidebarSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        if (!_syncingSidebar && args.SelectedItemContainer?.Tag is string location && !location.StartsWith(ActionTag, StringComparison.Ordinal))
+        if (!_syncingSidebar && args.SelectedItemContainer?.Tag is string location)
+        {
+            CloseSettings();
             _ = ActiveView.NavigateAsync(location);
+        }
     }
 
     private void OnSidebarItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
-        if (args.InvokedItemContainer?.Tag is string tag && _sidebarActions.TryGetValue(tag, out var action))
-        {
-            action();
-            return;
-        }
+        CloseSettings();
         if (args.InvokedItemContainer is { Tag: string location } item && ReferenceEquals(item, Sidebar.SelectedItem))
             _ = ActiveView.NavigateAsync(location);
     }

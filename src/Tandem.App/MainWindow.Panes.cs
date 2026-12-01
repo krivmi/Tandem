@@ -211,6 +211,7 @@ public sealed partial class MainWindow
     private void RegisterShortcuts()
     {
         Add(VirtualKey.T, VirtualKeyModifiers.Control, () => ActivePane.NewTab(Locations.Home));
+        Add((VirtualKey)188, VirtualKeyModifiers.Control, OpenSettings); // Ctrl+, (comma)
         Add(VirtualKey.W, VirtualKeyModifiers.Control, () => ActivePane.CloseActiveTab());
         Add(VirtualKey.F4, VirtualKeyModifiers.Control, () => ActivePane.CloseActiveTab());
         Add(VirtualKey.T, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, () => ActivePane.ReopenClosedTab());

@@ -24,7 +24,7 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <Image Source="{x:Bind Icon, Mode=OneWay}" Width="16" Height="16" Margin="0,0,10,0" />
+                    <Image Opacity="{x:Bind IconOpacity, Mode=OneWay}" Source="{x:Bind Icon, Mode=OneWay}" Width="16" Height="16" Margin="0,0,10,0" />
                     <TextBlock Grid.Column="1" Text="{x:Bind DisplayName, Mode=OneWay}"
                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                 </Grid>
@@ -42,7 +42,7 @@
 
         <DataTemplate x:Key="MediumTileTemplate" x:DataType="m:FileItem">
             <StackPanel Opacity="{x:Bind Opacity, Mode=OneWay}" Spacing="4" Padding="2,6,2,2">
-                <Image Source="{x:Bind LargeImage, Mode=OneWay}" Width="48" Height="48" Stretch="Uniform" />
+                <Image Opacity="{x:Bind IconOpacity, Mode=OneWay}" Source="{x:Bind LargeImage, Mode=OneWay}" Width="48" Height="48" Stretch="Uniform" />
                 <TextBlock Text="{x:Bind DisplayName, Mode=OneWay}" FontSize="12" TextAlignment="Center"
                            TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
             </StackPanel>
@@ -50,7 +50,7 @@
 
         <DataTemplate x:Key="LargeTileTemplate" x:DataType="m:FileItem">
             <StackPanel Opacity="{x:Bind Opacity, Mode=OneWay}" Spacing="6" Padding="4,8,4,4">
-                <Image Source="{x:Bind LargeImage, Mode=OneWay}" Width="96" Height="96" Stretch="Uniform" />
+                <Image Opacity="{x:Bind IconOpacity, Mode=OneWay}" Source="{x:Bind LargeImage, Mode=OneWay}" Width="96" Height="96" Stretch="Uniform" />
                 <TextBlock Text="{x:Bind DisplayName, Mode=OneWay}" TextAlignment="Center"
                            TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
             </StackPanel>
