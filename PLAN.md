@@ -145,6 +145,9 @@ Each milestone ends with a working, runnable app and a git commit.
 
 **M0–M3 is the "usable every day" point.**
 
+### Progress log
+- **M0 done (2026-12-01).** Windows App SDK 2.7 (WinUI + Foundation + DWrite packages only), .NET 10.0.404, Windows SDK projection 10.0.26100.87. The NativeAOT `Tandem.exe` is 4.6 MB; the publish folder is about 66 MB without debug symbols. Time to first frame: about 345 ms on a warm start and 630 ms on a cold one (debug JIT build: 540–860 ms). 12 unit tests pass.
+
 ### Quality gates
 - Unit tests for Core (navigation, history, sorting, session) and Shell (enumeration and file operations in temp folders).
 - Performance check each milestone: startup time, a 10k/100k-file folder, and memory use.

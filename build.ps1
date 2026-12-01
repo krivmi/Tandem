@@ -1,0 +1,42 @@
+<#
+.SYNOPSIS
+    Builds, tests, runs or publishes Tandem.
+
+.EXAMPLE
+    .\build.ps1             # debug build + tests
+    .\build.ps1 -Run        # debug build, then start the app
+    .\build.ps1 -Publish    # NativeAOT release build into publish\win-x64
+#>
+param(
+    [switch]$Run,
+    [switch]$Publish,
+    [ValidateSet('x64', 'arm64')][string]$Arch = 'x64'
+)
+
+$ErrorActionPreference = 'Stop'
+Set-Location $PSScriptRoot
+
+# NativeAOT's linker lookup calls vswhere.exe by name; make sure it can be found.
+$vsInstaller = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
+if ((Test-Path $vsInstaller) -and ($env:Path -notlike "*$vsInstaller*")) { $env:Path += ";$vsInstaller" }
+
+function Invoke-Step([string]$Name, [scriptblock]$Body) {
+    Write-Host "==> $Name" -ForegroundColor Cyan
+    & $Body
+    if ($LASTEXITCODE -ne 0) { throw "$Name failed (exit code $LASTEXITCODE)" }
+}
+
+if ($Publish) {
+    $out = "publish\win-$Arch"
+    Invoke-Step 'Publish (NativeAOT)' { dotnet publish src\Tandem.App -c Release -r "win-$Arch" -o $out -nologo }
+    Write-Host "Done: $out\Tandem.exe" -ForegroundColor Green
+    return
+}
+
+Invoke-Step 'Build' { dotnet build Tandem.slnx -nologo -v q }
+Invoke-Step 'Test' { dotnet test tests\Tandem.Tests --no-build -nologo -v q }
+
+if ($Run) {
+    $exe = Get-ChildItem "src\Tandem.App\bin\$Arch\Debug" -Recurse -Filter Tandem.exe | Select-Object -First 1
+    Start-Process $exe.FullName
+}
