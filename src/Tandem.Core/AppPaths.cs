@@ -17,6 +17,8 @@ public static class AppPaths
 
     public static string PinnedFoldersFile => Path.Combine(DataDirectory, "pinned.json");
 
+    public static string SettingsFile => Path.Combine(DataDirectory, "settings.json");
+
     private static string ResolveDataDirectory()
     {
         var overridden = Environment.GetEnvironmentVariable("TANDEM_DATA_DIR");

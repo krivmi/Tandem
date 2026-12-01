@@ -7,6 +7,8 @@ using Microsoft.UI.Xaml.Media;
 using Tandem.Core.Diagnostics;
 using Tandem.Core.Formatting;
 using Tandem.Core.Navigation;
+using Tandem.Core.Session;
+using Tandem.Models;
 using Tandem.Services;
 using Tandem.Shell;
 using Windows.Graphics;
@@ -52,6 +54,7 @@ public sealed partial class MainWindow : Window
 
         BuildSidebar();
         DriveService.Instance.DrivesChanged += RebuildDriveItems;
+        InitializeSidebarExtras();
 
         RegisterShortcuts();
         PaneDivider.Dragged += OnPaneDividerDragged;
@@ -177,15 +180,25 @@ public sealed partial class MainWindow : Window
         e.Handled = true;
         var (x, y) = Shell.Menus.ShellContextMenu.CursorPosition();
 
-        // Tandem's own items: open in a new tab, and for pinned folders unpin / move.
+        // Tandem's own items: open in a new tab; for pins and drives also rename and move.
+        var entry = (NavigationViewItem)sender;
+        var shownName = entry.Content as string ?? "";
         var extras = new List<Shell.Menus.MenuExtra> { new("Open in new tab", () => ActivePane.NewTab(location)) };
-        if (_pinnedItems.Contains((NavigationViewItem)sender))
+        if (_pinnedItems.Contains(entry))
         {
             var pins = Pins.Store.Items;
             var index = pins.ToList().FindIndex(p => Locations.AreSame(p.Path, location));
             extras.Add(new("Unpin from sidebar", () => Pins.Store.Unpin(location)));
+            extras.Add(new("Rename…", () => _ = RenamePinAsync(location, shownName)));
             if (index > 0) extras.Add(new("Move up", () => Pins.Store.Move(location, -1)));
             if (index >= 0 && index < pins.Count - 1) extras.Add(new("Move down", () => Pins.Store.Move(location, +1)));
+        }
+        else if (_driveItems.Contains(entry))
+        {
+            var index = _driveItems.IndexOf(entry);
+            extras.Add(new("Rename…", () => _ = RenameDriveAsync(location, shownName)));
+            if (index > 0) extras.Add(new("Move up", () => MoveDrive(location, -1)));
+            if (index < _driveItems.Count - 1) extras.Add(new("Move down", () => MoveDrive(location, +1)));
         }
 
         Shell.Menus.ShellContextMenu.Show(WindowHandle.Value, new[] { location }, location, x, y, extended: true, verb =>
@@ -233,6 +246,9 @@ public sealed partial class MainWindow : Window
         return item;
     }
 
+    private readonly List<(DriveItem Drive, System.ComponentModel.PropertyChangedEventHandler Handler)> _driveHandlers = [];
+
+    /// <summary>Drives, then cloud folders, in the user's order and with the user's names.</summary>
     private void RebuildDriveItems()
     {
         foreach (var old in _driveItems)
@@ -242,26 +258,32 @@ public sealed partial class MainWindow : Window
             _locationItems.Remove(old);
         }
         _driveItems.Clear();
+        foreach (var (drive, handler) in _driveHandlers) drive.PropertyChanged -= handler;
+        _driveHandlers.Clear();
 
-        foreach (var drive in DriveService.Instance.Drives)
-        {
-            var item = AddLocationItem(Sidebar.MenuItems, drive.Name, drive.Root, drive.Glyph);
-            UseShellIcon(item, drive.Root);
-            _driveItems.Add(item);
-            drive.PropertyChanged += (_, _) =>
-            {
-                item.Content = drive.Name;
-                ToolTipService.SetToolTip(item, drive.SpaceText.Length > 0 ? $"{drive.Name}\n{drive.SpaceText}" : drive.Name);
-                if (ActiveView.Location.StartsWith(drive.Root[..2], StringComparison.OrdinalIgnoreCase)) UpdateStatus();
-            };
-        }
-
+        var settings = AppSettingsService.Current;
+        var entries = new List<(string Path, string Name, string Glyph, DriveItem? Drive)>();
+        foreach (var drive in DriveService.Instance.Drives) entries.Add((drive.Root, drive.Name, drive.Glyph, drive));
         // OneDrive, Synology Drive and other synced folders belong with the drives.
         foreach (var cloud in Tandem.Shell.Files.CloudFolders.All())
+            entries.Add((cloud.Path, cloud.Name, cloud.IsLibrary ? "\uE8F1" : "\uE753", null));
+
+        foreach (var entry in SidebarOrder.Apply(entries, e => e.Path, settings.DriveOrder))
         {
-            var item = AddLocationItem(Sidebar.MenuItems, cloud.Name, cloud.Path, cloud.IsLibrary ? "\uE8F1" : "\uE753");
-            UseShellIcon(item, cloud.Path);
+            var item = AddLocationItem(Sidebar.MenuItems, settings.CustomName(entry.Path) ?? entry.Name, entry.Path, entry.Glyph);
+            UseShellIcon(item, entry.Path);
             _driveItems.Add(item);
+            if (entry.Drive is not { } drive) continue;
+
+            System.ComponentModel.PropertyChangedEventHandler handler = (_, _) =>
+            {
+                var name = AppSettingsService.Current.CustomName(drive.Root) ?? drive.Name;
+                item.Content = name;
+                ToolTipService.SetToolTip(item, drive.SpaceText.Length > 0 ? $"{name}\n{drive.SpaceText}" : name);
+                if (ActiveView.Location.StartsWith(drive.Root[..2], StringComparison.OrdinalIgnoreCase)) UpdateStatus();
+            };
+            drive.PropertyChanged += handler;
+            _driveHandlers.Add((drive, handler));
         }
         SyncSidebarSelection();
     }

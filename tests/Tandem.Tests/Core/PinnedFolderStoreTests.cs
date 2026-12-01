@@ -76,6 +76,17 @@ public sealed class PinnedFolderStoreTests
     }
 
     [TestMethod]
+    public void RenameSticksAndEmptyRestoresTheFolderName()
+    {
+        var store = Open();
+        Assert.IsTrue(store.Rename(@"C:\Users\me\Music", "  Tunes "));
+        Assert.AreEqual("Tunes", Open().Items[1].Name);
+        Assert.IsTrue(Open().Rename(@"C:\Users\me\Music", ""));
+        Assert.AreEqual("Music", Open().Items[1].Name);
+        Assert.IsFalse(Open().Rename(@"C:\Nowhere", "x"));
+    }
+
+    [TestMethod]
     public void UnreadableFileFallsBackToDefaults()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_file)!);

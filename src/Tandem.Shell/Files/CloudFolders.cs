@@ -103,11 +103,59 @@ public static class CloudFolders
     {
         var result = new List<CloudFolder>(OneDrive());
         var seen = new HashSet<string>(result.Select(f => f.Path.TrimEnd('\\')), StringComparer.OrdinalIgnoreCase);
+        var explorerNames = ExplorerNames();
         foreach (var root in RegisteredRoots())
         {
-            if (seen.Add(root.Path.TrimEnd('\\')) && Directory.Exists(root.Path)) result.Add(root);
+            if (!seen.Add(root.Path.TrimEnd('\\')) || !Directory.Exists(root.Path)) continue;
+            result.Add(explorerNames.TryGetValue(root.Path.TrimEnd('\\'), out var name) ? root with { Name = name } : root);
         }
         return result;
+    }
+
+    private const string ExplorerNameSpace = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace";
+
+    /// <summary>
+    /// The names Explorer's navigation pane uses for cloud providers ("Synology Drive - DS923"),
+    /// by folder. Some providers point that entry at a folder of shortcuts to their sync roots
+    /// (Synology: "My Drive", "web"); those roots get the entry's name plus the shortcut's.
+    /// Resolves shortcuts: call on an STA thread (the UI thread is one).
+    /// </summary>
+    private static Dictionary<string, string> ExplorerNames()
+    {
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using var nameSpace = Registry.CurrentUser.OpenSubKey(ExplorerNameSpace);
+            foreach (var clsid in nameSpace?.GetSubKeyNames() ?? [])
+            {
+                using var cls = Registry.CurrentUser.OpenSubKey(@"Software\Classes\CLSID\" + clsid);
+                using var bag = cls?.OpenSubKey(@"Instance\InitPropertyBag");
+                if (cls?.GetValue(null) is not string name || bag?.GetValue("TargetFolderPath") is not string target || !Directory.Exists(target))
+                    continue;
+                names[target.TrimEnd('\\')] = name;
+
+                var links = new List<(string Label, string Target)>();
+                foreach (var link in Directory.EnumerateFiles(target, "*.lnk"))
+                {
+                    try
+                    {
+                        if (Shortcuts.GetTarget(link) is { } linked && Directory.Exists(linked))
+                            links.Add((System.IO.Path.GetFileNameWithoutExtension(link), linked.TrimEnd('\\')));
+                    }
+                    catch (Exception)
+                    {
+                        // an unreadable shortcut: skip it
+                    }
+                }
+                foreach (var (label, linked) in links)
+                    names.TryAdd(linked, links.Count == 1 ? name : $"{name} ({label})");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            Log.Warn($"Couldn't read Explorer's cloud folder names: {ex.Message}");
+        }
+        return names;
     }
 
     /// <summary>Sync roots registered for the current user (SyncRootManager), with their display names.</summary>

@@ -73,6 +73,10 @@
             </Grid>
         </NavigationView>
 
+        <!-- Drag the sidebar's edge to resize it (double-click: default width). -->
+        <c:ColumnSplitter x:Name="SidebarSplitter" Grid.Row="1" AutomationProperties.Name="Resize sidebar"
+                          ToolTipService.ToolTip="Drag to resize the sidebar" />
+
         <!-- Settings (title bar gear) covers the sidebar and panes while open. -->
         <v:SettingsView x:Name="Settings" Grid.Row="1" Visibility="Collapsed" KeyDown="OnSettingsKeyDown" />
 

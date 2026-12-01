@@ -717,7 +717,69 @@ try {
     Check 'Home shows the pinned folders' ($cards -ge 1) "cards: $cards"
     $items = @($script:window.FindAll($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, $CT::ListItem))) | ForEach-Object { $_ })
     Check 'Home is the first sidebar entry' ($items.Count -gt 0 -and $items[0].Current.Name -eq 'Home') "first: $($items[0].Current.Name)"
-    Check 'no network-drive entries in the sidebar any more' ($null -eq (FindByName 'Connect network drive…' $CT::ListItem))
+    Check 'no network-drive entries in the sidebar any more' ($null -eq (FindByName "Connect network drive$([char]0x2026)" $CT::ListItem))
+
+    # Drag the sidebar's edge: the panes move right; drag back.
+    $homeRect = (FindByName 'Home' $CT::ListItem).Current.BoundingRectangle
+    $before = (FindByName 'Back' $CT::Button).Current.BoundingRectangle.Left
+    $edge = 0
+    $panesLeft = $before
+    $splitter = FindByName 'Resize sidebar'
+    if ($splitter) { $r = $splitter.Current.BoundingRectangle; $edge = [int]($r.Left + $r.Width / 2) }
+    EnsureForeground
+    [Fg]::Drag($edge, [int]($homeRect.Top + 200), $edge + 90, [int]($homeRect.Top + 200))
+    $ok = WaitFor { (FindByName 'Back' $CT::Button).Current.BoundingRectangle.Left - $before -gt 50 } 2000
+    Check "dragging the sidebar's edge makes it wider" $ok "panes moved $((FindByName 'Back' $CT::Button).Current.BoundingRectangle.Left - $before) px (handle found: $($null -ne $splitter))"
+    $edge = $edge + [int]((FindByName 'Back' $CT::Button).Current.BoundingRectangle.Left - $before)
+    [Fg]::Drag($edge, [int]($homeRect.Top + 200), $edge - 90, [int]($homeRect.Top + 200))
+    WaitFor { [Math]::Abs((FindByName 'Back' $CT::Button).Current.BoundingRectangle.Left - $before) -lt 10 } 2000 | Out-Null
+    $saved = Get-Content (Join-Path $dataDir 'settings.json') -Raw -ErrorAction SilentlyContinue
+    Check 'the sidebar width is saved' ($saved -match '"SidebarWidth"') $saved
+
+    # Move the first drive down and back up from its right-click menu.
+    $driveName = (FindByName 'Local Disk (C:)' $CT::ListItem)
+    if ($driveName) {
+        $y0 = $driveName.Current.BoundingRectangle.Top
+        $r = $driveName.Current.BoundingRectangle
+        EnsureForeground
+        [Fg]::RightClick([int]($r.Left + 40), [int]($r.Top + $r.Height / 2))
+        $chose = ChooseMenuItem 'Move down'
+        $ok = $chose -and (WaitFor { (FindByName 'Local Disk (C:)' $CT::ListItem).Current.BoundingRectangle.Top -gt $y0 + 10 } 3000)
+        Check "'Move down' moves a drive down in the sidebar" $ok
+        $saved = Get-Content (Join-Path $dataDir 'settings.json') -Raw -ErrorAction SilentlyContinue
+        Check 'the drive order is saved' ($saved -match '"DriveOrder": \[\s*"[^C]') $saved
+        $r = (FindByName 'Local Disk (C:)' $CT::ListItem).Current.BoundingRectangle
+        Start-Sleep -Milliseconds 300
+        EnsureForeground
+        [Fg]::RightClick([int]($r.Left + 40), [int]($r.Top + $r.Height / 2))
+        $chose = ChooseMenuItem 'Move up'
+        $ok = $chose -and (WaitFor { [Math]::Abs((FindByName 'Local Disk (C:)' $CT::ListItem).Current.BoundingRectangle.Top - $y0) -lt 5 } 3000)
+        Check "'Move up' moves it back" $ok
+    }
+
+    # Rename a pin through its menu and the name dialog, then back (empty = original name).
+    $pin = FindByName 'Downloads' $CT::ListItem
+    $r = $pin.Current.BoundingRectangle
+    Start-Sleep -Milliseconds 300
+    EnsureForeground
+    [Fg]::RightClick([int]($r.Left + 40), [int]($r.Top + $r.Height / 2))
+    $chose = ChooseMenuItem "Rename$([char]0x2026)"
+    $ok = $chose -and (WaitFor { $null -ne (FindByName 'Rename pinned folder') } 3000)
+    if ($ok) { Start-Sleep -Milliseconds 400; [Fg]::Text('Fetched'); Start-Sleep -Milliseconds 100; [Fg]::Key(0x0D, $false) }
+    $ok = $ok -and (WaitFor { $null -ne (FindByName 'Fetched' $CT::ListItem) } 3000)
+    Check "'Rename...' renames a pinned folder" $ok
+    if ($ok) {
+        $r = (FindByName 'Fetched' $CT::ListItem).Current.BoundingRectangle
+        Start-Sleep -Milliseconds 300
+        EnsureForeground
+        [Fg]::RightClick([int]($r.Left + 40), [int]($r.Top + $r.Height / 2))
+        if (ChooseMenuItem "Rename$([char]0x2026)") {
+            WaitFor { $null -ne (FindByName 'Rename pinned folder') } 3000 | Out-Null
+            Start-Sleep -Milliseconds 400; [Fg]::Key(0x2E, $false); [Fg]::Key(0x0D, $false)   # Delete, Enter
+        }
+        $ok = WaitFor { $null -ne (FindByName 'Downloads' $CT::ListItem) } 3000
+        Check 'an empty name restores the folder name' $ok
+    }
 
     Write-Host "`nSettings"
     $settings = FindByName 'Settings' $CT::Button

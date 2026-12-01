@@ -60,6 +60,20 @@ public sealed class PinnedFolderStore
         return true;
     }
 
+    /// <summary>Gives a pin another name; an empty name goes back to the folder's own name.</summary>
+    public bool Rename(string path, string? name)
+    {
+        lock (_gate)
+        {
+            var index = IndexOf(path);
+            if (index < 0) return false;
+            var pin = _items[index];
+            _items[index] = pin with { Name = string.IsNullOrWhiteSpace(name) ? DefaultName(pin.Path) : name.Trim() };
+        }
+        Commit();
+        return true;
+    }
+
     /// <summary>Moves a pin up (negative) or down (positive). Returns false if it can't move.</summary>
     public bool Move(string path, int delta)
     {

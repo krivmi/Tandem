@@ -29,7 +29,8 @@ function Invoke-Step([string]$Name, [scriptblock]$Body) {
 }
 
 if ($Publish -or $Smoke) {
-    $out = "publish\win-$Arch"
+    # The smoke test gets its own copy: a Tandem you have open from publish\win-x64 would lock the files.
+    $out = if ($Smoke) { "publish\smoke-$Arch" } else { "publish\win-$Arch" }
     Invoke-Step 'Publish (NativeAOT)' { dotnet publish src\Tandem.App -c Release -r "win-$Arch" -o $out -nologo }
     Write-Host "Done: $out\Tandem.exe" -ForegroundColor Green
     if ($Smoke) {
