@@ -290,6 +290,7 @@ function EnsureForeground($focusElement = $null) {
 
 function PressEnter($focusElement = $null) { EnsureForeground $focusElement; [Fg]::Key(0x0D, $false) }
 function PressCtrl([char]$letter) { EnsureForeground; [Fg]::Key([uint16][char]::ToUpper($letter), $true) }
+function StatusLine { (FindById 'StatusText').Current.Name }
 function PressCtrlShift([char]$letter) { EnsureForeground; [Fg]::CtrlShift([uint16][char]::ToUpper($letter)) }
 function PressKey([uint16]$vk, $focusElement = $null) { EnsureForeground $focusElement; [Fg]::Key($vk, $false) }
 function TypeAndEnter([string]$text) { EnsureForeground; [Fg]::Text($text); Start-Sleep -Milliseconds 100; [Fg]::Key(0x0D, $false) }
@@ -401,6 +402,24 @@ try {
     [Fg]::Key(0x28, $false)          # Down continues from the jumped-to item
     $ok = WaitFor { ((SelectedNames) -join '|') -eq (Shown 'file10.txt') } 2000
     Check 'arrow keys continue from there' $ok "selected: $((SelectedNames) -join ', ')"
+
+    Write-Host "`nFilter"
+    $all = (ListNames).Count
+    PressCtrl 'F'
+    $ok = WaitFor { $null -ne (FindByName 'Filter' $CT::Edit) }
+    Start-Sleep -Milliseconds 300
+    [Fg]::Text('file')
+    $ok = $ok -and (WaitFor { ((ListNames) -join '|') -eq ((Shown 'file2.txt'), (Shown 'file10.txt') -join '|') } 2000)
+    Check 'Ctrl+F and typing shows only matching names' $ok "shown: $((ListNames) -join ', ')"
+    $ok = WaitFor { (StatusLine) -like '2 of*' } 2000
+    Check 'the status bar says how many match' $ok "status: $(StatusLine)"
+    [Fg]::Key(0x08, $false); [Fg]::Key(0x08, $false); [Fg]::Key(0x08, $false); [Fg]::Key(0x08, $false)
+    [Fg]::Text('*.txt')
+    $ok = WaitFor { (ListNames) -notcontains 'alpha' -and (ListNames) -contains (Shown 'big.txt') } 2000
+    Check 'a wildcard (*.txt) filters by pattern' $ok "shown: $((ListNames) -join ', ')"
+    [Fg]::Key(0x1B, $false)
+    $ok = WaitFor { (ListNames).Count -eq $all -and $null -eq (FindByName 'Filter' $CT::Edit) } 2000
+    Check 'Esc clears the filter and shows everything again' $ok "shown: $((ListNames).Count) of $all"
 
     Write-Host "`nLive updates"
     [IO.File]::WriteAllText("$fixture\created-later.txt", 'x')

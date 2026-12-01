@@ -350,7 +350,9 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            var text = $"{view.ItemCount:N0} {(view.ItemCount == 1 ? "item" : "items")}";
+            var text = view.IsFiltered
+                ? $"{view.ShownCount:N0} of {view.ItemCount:N0} items match the filter"
+                : $"{view.ItemCount:N0} {(view.ItemCount == 1 ? "item" : "items")}";
             var selected = view.SelectedItems;
             if (selected.Count > 0)
             {

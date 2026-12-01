@@ -69,6 +69,7 @@ public sealed partial class PaneView : UserControl
         Unloaded += (_, _) => StopWatching();
 
         InitializeCommands();
+        InitializeFilter();
         ShowHome();
         UpdateChrome();
     }
@@ -218,6 +219,8 @@ public sealed partial class PaneView : UserControl
     private async Task<bool> GoAsync(string location, NavigationKind kind, IReadOnlyList<string>? select)
     {
         var target = Resolve(location);
+        // A filter belongs to one folder.
+        if (!Locations.AreSame(target, Location)) CloseFilter(focusList: false);
         if (await LoadAsync(target, select, focusList: true) is not null)
             return false;
 

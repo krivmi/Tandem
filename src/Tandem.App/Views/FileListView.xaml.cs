@@ -68,6 +68,9 @@ public sealed partial class FileListView : UserControl
     /// <summary>User double-clicked or pressed Enter on these items.</summary>
     public event Action<IReadOnlyList<FileItem>>? ItemsInvoked;
 
+    /// <summary>Esc while filtered: the pane clears and closes its filter box.</summary>
+    public event Action? FilterCloseRequested;
+
     /// <summary>User pressed Backspace: go up.</summary>
     public event Action? UpRequested;
 
@@ -94,34 +97,85 @@ public sealed partial class FileListView : UserControl
     {
         var selected = SelectedItems;
         Bind(contents.Items);
-        foreach (var item in selected) List.SelectedItems.Add(item);
+        foreach (var item in selected.Where(IsShown)) List.SelectedItems.Add(item);
         if (selected.Count > 0) List.ScrollIntoView(selected[0]);
         UpdateSortGlyphs(contents.Sort);
     }
 
+    // _source: all of the folder's items. _bound: what the list shows (the same collection, or the
+    // items matching the filter).
+    private System.Collections.ObjectModel.ObservableCollection<FileItem>? _source;
     private System.Collections.ObjectModel.ObservableCollection<FileItem>? _bound;
+    private string _filter = "";
+    private bool _refilterQueued;
+
+    /// <summary>Raised when the shown items change because of the filter (for "3 of 120").</summary>
+    public event Action? ShownItemsChanged;
+
+    public bool IsFiltered => _filter.Length > 0;
+
+    public int ShownCount => _bound?.Count ?? 0;
+
+    private bool IsShown(FileItem item) => _filter.Length == 0 || NameFilter.Matches(item.Name, _filter);
+
+    /// <summary>Shows only the items whose name matches (see <see cref="NameFilter"/>); empty shows all.</summary>
+    public void SetFilter(string filter)
+    {
+        filter = filter.Trim();
+        if (filter == _filter) return;
+        _filter = filter;
+        ShowFiltered();
+    }
 
     private void Bind(System.Collections.ObjectModel.ObservableCollection<FileItem> items)
     {
-        if (_bound is not null) _bound.CollectionChanged -= OnItemsChanged;
-        _bound = items;
+        if (_source is not null) _source.CollectionChanged -= OnItemsChanged;
+        _source = items;
         items.CollectionChanged += OnItemsChanged;
-        List.ItemsSource = items;
-        UpdateEmptyText();
+        ShowFiltered();
     }
 
-    private void OnItemsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => UpdateEmptyText();
+    private void ShowFiltered()
+    {
+        if (_source is null) return;
+        var selected = SelectedItems;
+        _bound = _filter.Length == 0
+            ? _source
+            : new System.Collections.ObjectModel.ObservableCollection<FileItem>(_source.Where(IsShown));
+        List.ItemsSource = _bound;
+        foreach (var item in selected.Where(IsShown)) List.SelectedItems.Add(item);
+        UpdateEmptyText();
+        ShownItemsChanged?.Invoke();
+    }
+
+    private void OnItemsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (_filter.Length == 0)
+        {
+            UpdateEmptyText();
+            return;
+        }
+        // Filtered: rebuild the shown list once after a burst of live changes.
+        if (_refilterQueued) return;
+        _refilterQueued = true;
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            _refilterQueued = false;
+            ShowFiltered();
+        });
+    }
 
     /// <summary>Files were cut (or the clipboard changed): fade or restore their icons.</summary>
     private void UpdateCutItems()
     {
-        if (_bound is null) return;
-        foreach (var item in _bound) item.IsCut = CutFiles.Contains(item.FullPath);
+        if (_source is null) return;
+        foreach (var item in _source) item.IsCut = CutFiles.Contains(item.FullPath);
     }
 
     private void UpdateEmptyText()
     {
         var empty = _bound is { Count: 0 };
+        EmptyText.Text = _filter.Length > 0 ? $"No items match \u201C{_filter}\u201D." : "This folder is empty.";
         var wasFocused = EmptyState.FocusState != FocusState.Unfocused;
         EmptyState.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         // A file appeared in an empty folder while it had focus: move focus to the list.
@@ -135,7 +189,7 @@ public sealed partial class FileListView : UserControl
         foreach (var name in names)
         {
             var item = _contents.Find(name);
-            if (item is null) continue;
+            if (item is null || !IsShown(item)) continue;
             List.SelectedItems.Add(item);
             first ??= item;
         }
@@ -147,6 +201,25 @@ public sealed partial class FileListView : UserControl
     {
         List.SelectedItems.Clear();
         Select(names);
+    }
+
+    /// <summary>Focuses the selected item, or selects and focuses the first one (Down from the filter box).</summary>
+    public void FocusFirstItem()
+    {
+        if (_bound is not { Count: > 0 } items)
+        {
+            FocusList();
+            return;
+        }
+        var item = SelectedItems.FirstOrDefault() ?? items[0];
+        if (List.SelectedItems.Count == 0) List.SelectedItems.Add(item);
+        List.ScrollIntoView(item);
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            List.UpdateLayout();
+            if (List.ContainerFromItem(item) is Control row) row.Focus(FocusState.Keyboard);
+            else List.Focus(FocusState.Keyboard);
+        });
     }
 
     /// <summary>Focuses the list, or the "empty folder" area when there is nothing to focus in the list.</summary>
@@ -362,6 +435,10 @@ public sealed partial class FileListView : UserControl
                 break;
             case VirtualKey.Back:
                 UpRequested?.Invoke();
+                e.Handled = true;
+                break;
+            case VirtualKey.Escape when IsFiltered:
+                FilterCloseRequested?.Invoke();
                 e.Handled = true;
                 break;
             case VirtualKey.Tab when !IsDown(VirtualKey.Shift) && !IsDown(VirtualKey.Control) && !IsDown(VirtualKey.Menu):

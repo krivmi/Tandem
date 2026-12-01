@@ -87,7 +87,26 @@
             </Grid>
         </Grid>
 
-        <InfoBar x:Name="ErrorBar" Grid.Row="1" IsOpen="False" Severity="Error" Margin="8,0,12,8" />
+        <StackPanel Grid.Row="1">
+            <!-- Filter (Ctrl+F): shows only matching names; Esc clears and closes it. -->
+            <Grid x:Name="FilterBar" Visibility="Collapsed" Margin="8,0,12,8" ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MaxWidth="420" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="FilterBox" PlaceholderText="Filter this folder (e.g. report or *.pdf)"
+                         AutomationProperties.Name="Filter" TextChanged="OnFilterTextChanged" KeyDown="OnFilterKeyDown" />
+                <TextBlock x:Name="FilterCount" Grid.Column="1" VerticalAlignment="Center"
+                           Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Button Grid.Column="2" Style="{StaticResource ToolbarButtonStyle}" Click="OnFilterCloseClick"
+                        ToolTipService.ToolTip="Clear filter (Esc)" AutomationProperties.Name="Clear filter">
+                    <FontIcon Glyph="&#xE711;" FontSize="12" />
+                </Button>
+            </Grid>
+            <InfoBar x:Name="ErrorBar" IsOpen="False" Severity="Error" Margin="8,0,12,8" />
+        </StackPanel>
 
         <Grid Grid.Row="2">
             <v:HomeView x:Name="HomePage" Visibility="Collapsed" />

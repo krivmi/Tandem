@@ -228,6 +228,7 @@ public sealed partial class MainWindow
         Add(VirtualKey.R, VirtualKeyModifiers.Control, () => _ = ActiveView.RefreshAsync());
         Add(VirtualKey.L, VirtualKeyModifiers.Control, () => ActiveView.EditAddress());
         Add(VirtualKey.D, VirtualKeyModifiers.Menu, () => ActiveView.EditAddress());
+        Add(VirtualKey.F, VirtualKeyModifiers.Control, () => ActiveView.ShowFilter());
 
         void Add(VirtualKey key, VirtualKeyModifiers modifiers, Action action)
         {
